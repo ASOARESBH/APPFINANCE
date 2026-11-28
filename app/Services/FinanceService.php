@@ -200,7 +200,9 @@ class FinanceService
     private function transactionData(int $userId, array $input, bool $withFrequency = true): array
     {
         $type = FinanceInput::enum($input['type'] ?? null, 'Tipo', ['income', 'expense'], 'expense');
-        $statusDefault = $type === 'income' ? 'received' : 'paid';
+        // Novo lancamento nasce em aberto (pendente/prevista); a baixa e
+        // registrada depois pelo botao Pagar/Receber ou pelo status.
+        $statusDefault = $type === 'income' ? 'expected' : 'pending';
         $status = FinanceInput::enum($input['status'] ?? $statusDefault, 'Status', $type === 'income' ? ['expected','received','late','cancelled'] : ['pending','paid','overdue','cancelled'], $statusDefault);
         $date = FinanceInput::date($input['transaction_date'] ?? date('Y-m-d'), 'Data do lançamento', true);
         $frequency = $withFrequency ? FinanceInput::enum($input['frequency'] ?? 'none', 'Recorrência', ['none','daily','weekly','biweekly','monthly','bimonthly','quarterly','semiannual','annual'], 'none') : 'none';

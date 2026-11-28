@@ -329,6 +329,9 @@
                 income: [['expected', 'Prevista'], ['received', 'Recebida'], ['late', 'Atrasada'], ['cancelled', 'Cancelada']],
                 expense: [['pending', 'Pendente'], ['paid', 'Paga'], ['overdue', 'Vencida'], ['cancelled', 'Cancelada']],
             };
+            // Novo lançamento sempre nasce em aberto: pendente (despesa) ou
+            // prevista (receita). A baixa acontece depois, na lista.
+            const statusPadrao = { income: 'expected', expense: 'pending' };
             const applyType = (type) => {
                 if (!typeInput) return;
                 typeInput.value = type;
@@ -348,12 +351,20 @@
                 if (statusSelect) {
                     const current = statusSelect.value;
                     statusSelect.innerHTML = '';
-                    (statusOptions[type] || []).forEach(([value, label]) => {
+                    const opcoes = statusOptions[type] || [];
+                    const mantemAtual = opcoes.some(([value]) => value === current);
+                    opcoes.forEach(([value, label]) => {
                         const option = new Option(label, value);
-                        if (value === current || (!current && value === (type === 'income' ? 'received' : 'paid'))) option.selected = true;
+                        option.selected = mantemAtual ? value === current : value === statusPadrao[type];
                         statusSelect.add(option);
                     });
                 }
+                // No cadastro novo o status e fixo em aberto (sem select):
+                // mantem o campo oculto e o rotulo em sincronia com o tipo.
+                const statusInput = form.querySelector('[data-status-input]');
+                if (statusInput) statusInput.value = statusPadrao[type];
+                const statusLabel = form.querySelector('[data-status-label]');
+                if (statusLabel) statusLabel.value = type === 'income' ? 'Prevista' : 'Pendente';
             };
             typeOptions.forEach((option) => option.addEventListener('click', () => applyType(option.dataset.type)));
             applyType(typeInput?.value || 'expense');

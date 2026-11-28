@@ -216,6 +216,8 @@ Esta rodada adiciona três frentes que conversam entre si:
 - Ações da linha: **✓ Pagar** (ou **Receber**, em receitas) dá baixa em um clique, gravando `payment_date` e movimentando o saldo da conta. O menu **•••** reúne Editar, Duplicar, Marcar como paga/recebida e Excluir.
 - O menu **•••** é posicionado com `position: fixed` a partir do botão (`initRowMenus`), porque o `overflow-x` da tabela recortava o popover; ele reposiciona ao rolar e abre para cima quando falta espaço embaixo.
 - Depois da baixa, o usuário volta para a mesma listagem filtrada (`return_to`, aceito apenas para caminhos internos de `/lancamentos`).
+- No formulário de novo lançamento, **Vencimento** e **Forma de pagamento** ficam na área principal (sem abrir "Mais opções"), e a **Data do lançamento** desceu para a última linha, ao lado do status. "Mais opções" ficou apenas com recorrência e observação.
+- **Status do novo lançamento é sempre em aberto**: Pendente (despesa) ou Prevista (receita), enviado por campo oculto e exibido como texto. A baixa é feita depois, na lista. Na edição o seletor de status continua disponível para correções.
 
 ### 3. Lançamentos em MAIÚSCULA e forma "DÉBITO EM CONTA"
 - `FinanceService` normaliza descrição e observação com `mb_strtoupper` (acentos preservados) antes de gravar; o formulário também aplica maiúsculas enquanto se digita.
