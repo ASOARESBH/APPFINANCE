@@ -274,6 +274,97 @@ class Schema
         return self::pending() !== [];
     }
 
+    /**
+     * Versao de schema que este codigo espera (ultima migration conhecida).
+     * Ex.: "0009". Muda sozinha quando uma migration nova entra na lista.
+     */
+    public static function version(): string
+    {
+        $ultima = self::MIGRATIONS[count(self::MIGRATIONS) - 1] ?? null;
+        $arquivo = is_array($ultima) ? (string) ($ultima['file'] ?? '') : '';
+        return substr($arquivo, 0, 4) !== '' ? substr($arquivo, 0, 4) : '0000';
+    }
+
+    /** Arquivo de cache que evita consultar o information_schema a cada visita. */
+    private static function bootCachePath(): string
+    {
+        return STORAGE_PATH . '/cache/schema.json';
+    }
+
+    /** Grava/atualiza o cache de verificacao do schema. */
+    public static function markBootCache(bool $ok): void
+    {
+        $pasta = dirname(self::bootCachePath());
+        if (!is_dir($pasta)) {
+            @mkdir($pasta, 0775, true);
+        }
+        @file_put_contents(
+            self::bootCachePath(),
+            json_encode([
+                'version' => self::version(),
+                'ok'      => $ok,
+                'ts'      => time(),
+                'quando'  => date('Y-m-d H:i:s'),
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            LOCK_EX
+        );
+    }
+
+    /**
+     * Verificacao de entrada: garante que o banco esta na versao do codigo.
+     *
+     * Roda uma vez por versao (e no maximo a cada 30 minutos), nao a cada
+     * requisicao: o resultado fica em storage/cache/schema.json. Quando o
+     * cache esta na versao atual, custa apenas ler um arquivo.
+     *
+     * E aqui que o envio de arquivos passa a bastar: a primeira pagina aberta
+     * depois do deploy aplica as migrations pendentes sozinha.
+     */
+    public static function boot(): void
+    {
+        if (!Migrator::enabled()) {
+            return;
+        }
+
+        $cache = self::bootCachePath();
+        if (is_file($cache)) {
+            $dados = json_decode((string) @file_get_contents($cache), true);
+            if (is_array($dados)
+                && ($dados['version'] ?? '') === self::version()
+                && !empty($dados['ok'])
+                && (time() - (int) ($dados['ts'] ?? 0)) < 1800) {
+                return;
+            }
+        }
+
+        try {
+            if (!self::hasPending()) {
+                self::markBootCache(true);
+                return;
+            }
+            $r = Migrator::autoApply('entrada');
+            self::markBootCache(($r['resultado']['ok'] ?? false) === true);
+        } catch (\Throwable $e) {
+            Logger::warning('schema.boot_falhou', [
+                'excecao' => get_class($e),
+                'erro'    => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Limpa os caches de schema e de pendencias.
+     * O Migrator chama isto depois de aplicar algo, para que a mesma
+     * requisicao ja enxergue as colunas/tabelas recem-criadas.
+     */
+    public static function reset(): void
+    {
+        self::$pendentes = null;
+        self::$estado = null;
+        self::$ultimoErro = null;
+        self::$logado = false;
+    }
+
     /** Nome da migration que criou a tabela citada no erro, se conhecida. */
     public static function migrationForTable(?string $tabela): ?string
     {

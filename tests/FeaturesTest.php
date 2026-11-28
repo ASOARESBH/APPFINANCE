@@ -20,6 +20,8 @@ use App\Models\Account;
 use App\Models\ImportRule;
 use App\Models\InvestmentType;
 use App\Models\PaymentMethod;
+use App\Core\Migrator;
+use App\Core\Schema;
 use App\Services\CepService;
 use App\Services\InvestmentProjection;
 use App\Support\Slug;
@@ -182,6 +184,42 @@ check(ImportRule::normalizePattern('EBW*Spotify - NuPay') === 'ebw spotify nupay
 check(ImportRule::normalizePattern('   ') === '', 'descricao vazia vira padrao vazio');
 check(ImportRule::normalizePattern('UBER   *TRIP 123') === 'uber trip 123', 'colapsa espacos e pontuacao', 'uber trip 123', ImportRule::normalizePattern('UBER   *TRIP 123'));
 check(ImportRule::normalizePattern('São Paulo') === 'sao paulo', 'remove acento do padrao', 'sao paulo', ImportRule::normalizePattern('São Paulo'));
+
+/* ------------------------------------------------------------------
+ | Atualizacao automatica do banco
+ | ---------------------------------------------------------------- */
+grupo('Atualizacao automatica do banco');
+check(class_exists(Migrator::class), 'existe o motor de migrations (App\Core\Migrator)');
+check(method_exists(Migrator::class, 'autoApply'), 'Migrator::autoApply existe');
+check(method_exists(Migrator::class, 'applyPending'), 'Migrator::applyPending existe');
+check(method_exists(Migrator::class, 'pendingSql'), 'Migrator::pendingSql existe');
+check(Schema::version() === '0009', 'versao de schema esperada pelo codigo', '0009', Schema::version());
+check(method_exists(Schema::class, 'boot'), 'Schema::boot existe');
+check(method_exists(Schema::class, 'markBootCache'), 'Schema::markBootCache existe');
+
+$index = (string) file_get_contents(__DIR__ . '/../public/index.php');
+check(str_contains($index, 'Schema::boot()'), 'o front controller chama Schema::boot()');
+
+$envExample = (string) file_get_contents(__DIR__ . '/../.env.example');
+check(str_contains($envExample, 'AUTO_MIGRATE=true'), 'AUTO_MIGRATE documentado no .env.example');
+check(str_contains($envExample, 'AUTO_MIGRATE=false'), 'AUTO_MIGRATE=false documentado para desligar');
+
+$atualizador = (string) file_get_contents(__DIR__ . '/../public/_atualizar.php');
+check(str_contains($atualizador, "isset(\$_GET['sql'])"), 'atualizador baixa o SQL pendente (?sql=1)');
+check(str_contains($atualizador, 'Atualização automática'), 'atualizador mostra o estado da automacao');
+check(str_contains($atualizador, "'0009_credit_cards.sql' => ["), 'atualizador conhece a migration 0009');
+
+grupo('SQL avulso da 0009 (para phpMyAdmin)');
+$sqlAvulso = __DIR__ . '/../database/sql/atualizar_0009_cartao.sql';
+check(is_file($sqlAvulso), 'arquivo database/sql/atualizar_0009_cartao.sql existe');
+$conteudoSql = is_file($sqlAvulso) ? (string) file_get_contents($sqlAvulso) : '';
+foreach (['credit_limit', 'credit_available', 'card_last4', 'card_brand', 'invoice_due_day', 'CREATE TABLE IF NOT EXISTS `import_rules`'] as $pedaco) {
+    check(str_contains($conteudoSql, $pedaco), 'SQL avulso contem ' . $pedaco);
+}
+check(substr_count($conteudoSql, 'PREPARE stmt FROM @sql') === 6, 'SQL avulso protege as 6 estruturas com PREPARE', 6, substr_count($conteudoSql, 'PREPARE stmt FROM @sql'));
+check(str_contains($conteudoSql, 'information_schema.COLUMNS'), 'SQL avulso confere o information_schema antes de alterar');
+check(str_contains($conteudoSql, 'estruturas_0009'), 'SQL avulso termina com a consulta de conferencia');
+check(Migrator::pendingSql() === '' || str_contains(Migrator::pendingSql(), 'SOMASE'), 'pendingSql devolve vazio ou o SQL das pendencias');
 
 /* ------------------------------------------------------------------
  | Resultado

@@ -4,6 +4,7 @@ namespace App\Middlewares;
 use App\Core\Auth;
 use App\Core\ErrorPage;
 use App\Core\Middleware;
+use App\Core\Migrator;
 use App\Core\Schema;
 
 /**
@@ -21,6 +22,13 @@ class AdminMiddleware extends Middleware
 
         // Codigo novo + banco sem a migration 0004: 503 explicativo, nunca 500
         if (!Schema::accessReady()) {
+            // Tenta aplicar sozinho antes de bloquear: evita o passo manual
+            // de importar SQL depois de enviar os arquivos.
+            $r = Migrator::autoApply('painel-admin');
+            if (($r['status'] ?? '') === 'aplicado' && ($r['resultado']['ok'] ?? false) === true) {
+                header('Location: ' . ($_SERVER['REQUEST_URI'] ?? '/'));
+                exit;
+            }
             ErrorPage::outdatedSchema(Schema::missingLabel(), \App\Core\Logger::requestId());
         }
 

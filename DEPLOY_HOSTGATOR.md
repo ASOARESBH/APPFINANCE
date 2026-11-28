@@ -239,9 +239,16 @@ Vá em `https://seu-dominio.com.br/login`.
 3. Teste, nesta ordem: `/contas` → **+ Modalidade → Cartão de crédito** (informe limite, final, bandeira e vencimento da fatura); abra `/lancamentos/novo` e confira o cartão no seletor de conta (a forma de pagamento já vem "Cartão de crédito"); em `/lancamentos/importar` escolha o cartão, importe a fatura, ajuste categoria/centro de custo e importe outra vez o mesmo extrato com datas novas: as linhas devem vir com o selo **Aprendido**.
 4. O cartão não soma no "saldo em contas" do painel nem no total consolidado da conta principal — o saldo dele é a fatura (dívida).
 
+## Rodada 28/11/2026 (3) — o banco se atualiza sozinho
+1. Envie os arquivos (`app/Core/{Schema,Migrator,ErrorHandler}.php`, `app/Middlewares/AdminMiddleware.php`, `public/index.php`, `public/_atualizar.php`, `.env.example`). Não é mais obrigatório importar SQL antes: ao abrir qualquer página, o sistema compara a versão do código (`0009`) com o banco e aplica o que falta, gravando o resultado em `storage/cache/schema.json`.
+2. Se preferir controlar na mão, importe `database/sql/atualizar_0009_cartao.sql` (arquivo único, idempotente) ou `database/migrations/0009_credit_cards.sql` no phpMyAdmin antes de enviar os arquivos.
+3. Confira em `/_atualizar.php` o bloco **Atualização automática**: deve estar "ligada" e mostrar a última tentativa com os arquivos aplicados.
+4. Para desligar a automação: `AUTO_MIGRATE=false` no `.env`. O sistema volta a mostrar o 503 pedindo a migration manual.
+5. A pasta `storage/cache` precisa ter permissão de escrita (775), como `storage/logs`.
+
 ## Se a tela mostrar 503 "Banco de dados inconsistente"
 1. Isso significa que o código novo está no ar e falta uma migration (ex.: `payment_methods` da 0007). Nenhum dado foi apagado por isso.
-2. Abra `/_atualizar.php` logado como administrador e clique em **Aplicar migrations pendentes**. Ele detecta 0004 a 0009 e executa só o que falta.
+2. Normalmente o próprio sistema resolve: a primeira página aberta aplica as migrations pendentes e recarrega. Se o 503 insistir, abra `/_atualizar.php` logado como administrador e clique em **Aplicar migrations pendentes** (ou baixe o SQL pendente e importe no phpMyAdmin). Ele detecta 0004 a 0009 e executa só o que falta.
 3. Confira a seção **Seus dados**. Se contas e lançamentos estiverem zerados, o banco foi recriado (uso indevido de `somase_instalacao_completa.sql`): restaure o backup do cPanel antes de continuar.
 4. Enquanto a migration não for aplicada, o sistema segue no ar com o aviso "Banco desatualizado" no topo e as formas de pagamento antigas.
 ## Arquivo único do MySQL (recomendado)

@@ -15,9 +15,15 @@ use App\Core\Auth;
 use App\Core\ErrorHandler;
 use App\Core\Logger;
 use App\Core\Router;
+use App\Core\Schema;
 use App\Middlewares\TenantMiddleware;
 
 try {
+    // Banco na versao do codigo: aplica migrations pendentes sozinho, uma vez
+    // por versao (cache em storage/cache/schema.json). Com isso, enviar os
+    // arquivos ja atualiza o banco - nao precisa importar SQL na mao.
+    Schema::boot();
+
     $uriAtual = strtok($_SERVER['REQUEST_URI'], '?');
 
     // Rotas que nao precisam de autenticacao

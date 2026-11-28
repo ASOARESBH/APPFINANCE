@@ -272,12 +272,27 @@ php tests/DocumentsTest.php      # 62 verificações, sem banco
 bash tools/validar_tudo.sh       # PHP, JS, paridade SQL e smoke test
 ```
 
+## Atualização automática do banco (28/11/2026 — rodada 3)
+Antes era preciso importar o SQL a cada envio de arquivos. Agora o próprio sistema atualiza o banco.
+- **Na entrada**: `public/index.php` chama `Schema::boot()`. Se o código está na versão `0009` e o banco ainda está na `0008`, as migrations pendentes são aplicadas antes de renderizar a página. O resultado fica em `storage/cache/schema.json`, então a verificação custa apenas ler um arquivo nas visitas seguintes (rechecagem a cada 30 minutos e sempre que a versão de schema muda).
+- **No erro**: se alguma consulta falhar por coluna/tabela inexistente, o `ErrorHandler` chama `Migrator::autoApply()`, aplica o que falta e recarrega a mesma URL uma única vez (`?_mig=1` evita laço). O 503 "Banco de dados precisa ser atualizado" só aparece quando a aplicação automática realmente não consegue resolver.
+- **Sem corrida**: a aplicação usa `GET_LOCK('somase_migrate')` do MySQL, então dois acessos simultâneos não executam a migration duas vezes. Se uma tentativa falhar, há um intervalo de 60 segundos antes de tentar de novo.
+- **Como desligar**: `AUTO_MIGRATE=false` no `.env`. Nesse modo voltam o fluxo manual e o aviso de banco desatualizado.
+- **SQL avulso**: `database/sql/atualizar_0009_cartao.sql` resolve o erro atual em um único arquivo (colunas do cartão + `import_rules`), idempotente e seguro para rodar duas vezes. É o mesmo conteúdo de `/_atualizar.php?sql=1`, que baixa o SQL das migrations pendentes na hora.
+- **Painel**: `/_atualizar.php` ganhou o bloco **Atualização automática** (ligada/desligada, última tentativa, arquivos aplicados e erros) e o link **Baixar o SQL pendente**.
+
+### Quando uma migration nova for criada
+1. Acrescente a migration em `database/migrations/` e o descritor em `app/Core/Schema.php` (tabela/colunas que ela cria).
+2. Acrescente o mesmo descritor em `MIGRACOES` no `public/_atualizar.php`.
+3. Não é preciso mexer em versão: `Schema::version()` usa o prefixo da última migration da lista (`0010`, `0011`...), o que invalida o cache automaticamente.
+4. Gere o PostgreSQL (`python3 tools/build_postgres_sql.py --validar`) e rode `bash tools/validar_tudo.sh`.
+
 ## Solução de problemas: 503 "Banco de dados inconsistente"
 
 Se aparecer `Table '...payment_methods' doesn't exist` (ou qualquer tabela/coluna da 0006/0007), o código novo chegou ao servidor antes da migration. **Os dados existentes não são afetados**: falta apenas a estrutura nova.
 
-1. Abra `/_atualizar.php` logado como administrador (ou informe o `APP_SECRET`). A tela lista as migrations 0004 a 0009 com o status de cada uma e o que exatamente falta.
-2. Clique em **Aplicar migrations pendentes**. O atualizador executa somente o que está faltando, na ordem correta, sem apagar nada.
+1. A partir desta versão a maior parte dos casos se resolve sozinha: a primeira página aberta aplica as migrations pendentes e recarrega. Se ainda aparecer o 503, abra `/_atualizar.php` logado como administrador (ou informe o `APP_SECRET`). A tela lista as migrations 0004 a 0009 com o status de cada uma e o que exatamente falta.
+2. Clique em **Aplicar migrations pendentes** — ou use **Baixar o SQL pendente** e importe o arquivo no phpMyAdmin. O atualizador executa somente o que está faltando, na ordem correta, sem apagar nada.
 3. Confira a seção **Seus dados**: ela mostra a contagem de usuários, contas, lançamentos, centros de custo, investimentos e catálogos. Se `transactions` e `accounts` estiverem zerados, o banco foi recriado — nesse caso, restaure o backup mais recente pelo cPanel (Arquivos → Backup) e depois aplique a migration.
 
 Enquanto a migration não é aplicada, o sistema continua abrindo: o layout mostra o aviso **"Banco desatualizado"** no topo e os catálogos usam a lista antiga de formas de pagamento em vez de derrubar a página.

@@ -141,6 +141,12 @@ class ErrorHandler
         if (self::ehErroDeEstrutura($e)) {
             $faltando = Schema::missingLabel();
             if ($faltando !== '') {
+                // Antes de mostrar o 503: tenta aplicar as migrations pendentes
+                // sozinho e recarrega a pagina. Assim o envio dos arquivos ja
+                // basta - nao precisa importar SQL na mao.
+                if (self::atualizarBancoAutomaticamente()) {
+                    self::recarregarAposAtualizar();
+                }
                 ErrorPage::outdatedSchema($faltando, $ref);
             }
             $detalheSchema = Schema::lastError();
@@ -162,8 +168,56 @@ class ErrorHandler
     }
 
     /* ------------------------------------------------------------------
-     * Classificacao
+    * Classificacao
+    * ---------------------------------------------------------------- */
+
+    /* ------------------------------------------------------------------
+     * Atualizacao automatica do banco
      * ---------------------------------------------------------------- */
+
+    /**
+     * Aplica as migrations pendentes dentro do proprio erro.
+     * Devolve true somente quando aplicou algo e o schema ficou completo.
+     */
+    private static function atualizarBancoAutomaticamente(): bool
+    {
+        // POST nao pode ser reenviado por redirect; _mig evita laco infinito.
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET' || isset($_GET['_mig'])) {
+            return false;
+        }
+        try {
+            if (!Migrator::enabled() || !Schema::hasPending()) {
+                return false;
+            }
+            $r = Migrator::autoApply('erro-de-estrutura');
+            return ($r['status'] ?? '') === 'aplicado' && ($r['resultado']['ok'] ?? false) === true;
+        } catch (\Throwable $falha) {
+            Logger::warning('Falha na atualizacao automatica do banco', [
+                'erro' => $falha->getMessage(),
+            ]);
+            return false;
+        }
+    }
+
+    /** Recarrega a mesma URL uma unica vez, agora com o banco atualizado. */
+    private static function recarregarAposAtualizar(): void
+    {
+        $uri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+        $partes = parse_url($uri) ?: [];
+        $caminho = (string) ($partes['path'] ?? '/');
+        $query = [];
+        if (isset($partes['query'])) {
+            parse_str((string) $partes['query'], $query);
+        }
+        $query['_mig'] = '1';
+        $destino = $caminho . '?' . http_build_query($query);
+
+        Logger::info('Banco atualizado automaticamente; recarregando a pagina', ['destino' => $destino]);
+        if (!headers_sent()) {
+            header('Location: ' . $destino, true, 302);
+        }
+        exit;
+    }
 
     /** Percorre a cadeia de excecoes juntando mensagens e codigos SQL. */
     private static function mensagemTecnica(\Throwable $e): string

@@ -4,7 +4,7 @@
  *
  * Mostra o estado do ambiente (PHP, .env, banco, schema, permissões de
  * escrita, volume de dados e últimos erros do log) e aplica TODAS as
- * migrations pendentes em `database/migrations/` (0004 a 0008...).
+ * migrations pendentes em `database/migrations/` (0004 a 0009...).
  *
  * Acesso: logado como administrador OU com a chave do .env:
  *   https://seu-dominio.com/_atualizar.php   (formulário pede APP_SECRET)
@@ -250,6 +250,34 @@ $schema = $pdo ? lerSchema($pdo) : ['tables' => [], 'columns' => []];
 $pend = $pdo ? pendencias($schema) : [];
 $pendentes = array_keys(array_filter($pend, static fn (array $f): bool => $f !== []));
 
+// ── Download do SQL pendente (para colar no phpMyAdmin) ──────────────────────
+// Mesmo conteúdo que a atualização automática aplica, em um único arquivo.
+if ($autorizado && $pdo && isset($_GET['sql'])) {
+    $blocos = [];
+    foreach ($pendentes as $arquivo) {
+        $caminho = BASE_PATH . '/database/migrations/' . $arquivo;
+        if (!is_file($caminho)) {
+            continue;
+        }
+        $blocos[] = "-- ============================================================\n"
+            . "-- SOMASE — atualização do banco (" . $arquivo . ")\n"
+            . "-- Gerado em " . date('d/m/Y H:i') . " por /_atualizar.php\n"
+            . "-- Cole no phpMyAdmin (aba SQL) do banco do sistema.\n"
+            . "-- Pode ser executado mais de uma vez: só cria o que falta.\n"
+            . "-- ============================================================\n\n"
+            . trim((string) file_get_contents($caminho)) . "\n";
+    }
+    $conteudo = $blocos === []
+        ? "-- SOMASE — nada pendente. Banco atualizado em " . date('d/m/Y H:i') . ".\n"
+        : implode("\n\n", $blocos);
+    registrarLog('INFO', 'migration.sql_baixado', ['arquivos' => $pendentes]);
+    header('Content-Type: application/sql; charset=utf-8');
+    header('Content-Disposition: attachment; filename="somase_atualizar_' . date('Ymd_His') . '.sql"');
+    header('Content-Length: ' . strlen($conteudo));
+    echo $conteudo;
+    exit;
+}
+
 if ($autorizado && $pdo && ($_POST['acao'] ?? '') === 'aplicar') {
     if (!hash_equals($token, (string) ($_POST['token'] ?? ''))) {
         $erro = 'Sessão expirada. Recarregue a página e tente novamente.';
@@ -395,7 +423,7 @@ foreach ($arquivosLog as $logPath) {
 <div class="wrap">
     <img class="brand" src="/assets/brand/somase-logo-horizontal-light.png" alt="SOMASE">
     <h1>Diagnóstico do servidor</h1>
-    <p class="lead">Verifica o ambiente, o banco e aplica todas as migrations pendentes (0004 a 0008).</p>
+    <p class="lead">Verifica o ambiente, o banco e aplica todas as migrations pendentes (0004 a 0009). O sistema também faz isso sozinho ao encontrar o banco atrasado.</p>
 
     <?php if ($erro !== ''): ?>
         <div class="msg err"><?= htmlspecialchars($erro) ?></div>
@@ -491,11 +519,47 @@ foreach ($arquivosLog as $logPath) {
                         <button class="btn" type="submit">Aplicar <?= count($pendentes) ?> migration(s) pendente(s)</button>
                     </form>
                     <p class="foot">Executa, nesta ordem: <code><?= htmlspecialchars(implode('</code>, <code>', $pendentes)) ?></code>. É seguro repetir: nada é apagado.</p>
-                    <p class="foot">Sem acesso a esta tela? Importe <code>database/sql/somase_mysql_unico.sql</code> no phpMyAdmin — ele também só cria o que falta.</p>
+                    <p class="foot">Prefere o phpMyAdmin? <a href="?sql=1">Baixar o SQL pendente</a> (um arquivo único, também seguro para repetir) ou importe <code>database/sql/somase_mysql_unico.sql</code>.</p>
                 <?php else: ?>
                     <div class="msg ok" style="margin-bottom:0">Banco atualizado: nenhuma migration pendente.</div>
                 <?php endif; ?>
             <?php endif; ?>
+        </div>
+
+        <?php
+        // Estado da atualização automática: o app aplica as migrations sozinho
+        // quando encontra o banco atrasado, sem passar por esta tela.
+        $autoLigado = !in_array(strtolower((string) ($env['AUTO_MIGRATE'] ?? 'true')), ['false', '0', 'off', 'nao', 'não', 'no'], true);
+        $marcador   = BASE_PATH . '/storage/cache/auto-migrate.json';
+        $ultima     = is_file($marcador) ? json_decode((string) @file_get_contents($marcador), true) : null;
+        ?>
+        <div class="card">
+            <h2 style="margin-top:0">Atualização automática</h2>
+            <p>
+                <?php if ($autoLigado): ?>
+                    <span class="pill ok">ligada</span>
+                    Ao enviar os arquivos novos, a primeira página aberta já aplica as migrations pendentes e recarrega sozinha — não é preciso voltar aqui nem importar SQL.
+                <?php else: ?>
+                    <span class="pill bad">desligada</span>
+                    <code>AUTO_MIGRATE=false</code> no <code>.env</code>. Com isso, a atualização só acontece por esta tela ou pelo SQL manual.
+                <?php endif; ?>
+            </p>
+            <p class="foot">
+                Última tentativa automática:
+                <?php if (is_array($ultima) && isset($ultima['quando'])): ?>
+                    <strong><?= htmlspecialchars((string) $ultima['quando']) ?></strong>
+                    — <?= !empty($ultima['ok']) ? 'aplicada com sucesso' : 'falhou' ?>
+                    <?php if (!empty($ultima['arquivos'])): ?>
+                        (<?= htmlspecialchars(implode(', ', (array) $ultima['arquivos'])) ?>)
+                    <?php endif; ?>
+                    <?php if (!empty($ultima['erros'])): ?>
+                        <br><span class="bad"><?= htmlspecialchars(mb_substr((string) ((array) $ultima['erros'])[0], 0, 220)) ?></span>
+                    <?php endif; ?>
+                <?php else: ?>
+                    nenhuma ainda nesta instalação.
+                <?php endif; ?>
+            </p>
+            <p class="foot">Para desligar: <code>AUTO_MIGRATE=false</code> no <code>.env</code>. O histórico fica em <code>storage/logs/</code> com a marca <code>migration.</code>.</p>
         </div>
 
         <?php if ($pdo): ?>
