@@ -271,7 +271,7 @@ Esta rodada adiciona três frentes que conversam entre si:
 ### Testes da fatura
 ```
 php tests/CardInvoiceTest.php    # 17 verificações com banco (cria e apaga os próprios dados)
-php tests/FeaturesTest.php       # 114 verificações, sem banco
+php tests/FeaturesTest.php       # 178 verificações, sem banco
 php tests/SmokeTest.php          # inclui compra pendente, pagamento parcial com 2 contas e fatura zerada
 ```
 
@@ -286,6 +286,77 @@ OCR_SPACE_ENGINE=2
 ```
 php tests/DocumentsTest.php      # 62 verificações, sem banco
 bash tools/validar_tudo.sh       # PHP, JS, paridade SQL e smoke test
+```
+
+## Primeiros passos, manual e data digitável (28/11/2026 — rodada 4)
+
+Três pedidos que andam juntos: acolher quem está começando, explicar o sistema dentro
+dele e não travar quem não sabe usar o seletor de data.
+
+### 1. Data de nascimento digitada (cadastro e completar cadastro)
+
+- O campo deixou de ser `type="date"` e virou texto com **máscara `dd/mm/aaaa`**
+  (`data-date-mask`, `inputmode="numeric"`, `maxlength="10"`), então dá para digitar
+  no teclado do computador ou no teclado numérico do celular.
+- `initDateMasks()` em `public/assets/js/app.js` coloca as barras sozinho, aceita
+  colar `05031990`, entende `05/03/90` (vira 1990 ou 2030 conforme a idade) e avisa
+  "Digite a data no formato dd/mm/aaaa." quando o valor não fecha.
+- No servidor, `RegisterController::normalizeBirthDate()` aceita `05/03/1990`,
+  `05-03-1990`, `05031990` e `1990-03-05`, valida com `checkdate()` e grava sempre
+  no formato do banco (`Y-m-d`). Vale para `/cadastro` e para `/completar-cadastro`.
+
+### 2. Primeiros passos no painel (migration 0011)
+
+- Quem entra sem conta vê, no topo do painel, o bloco **Primeiros passos**: três
+  etapas na ordem **conta → categorias → primeiro lançamento**, com barra de
+  progresso, texto curto e botão em cada etapa (`/contas/nova`, `/categorias`,
+  `/lancamentos/novo`).
+- O bloco desaparece sozinho quando o usuário tem conta **e** lançamento, e pode ser
+  escondido antes pelo botão **Já sei, esconder**. A dispensa fica em
+  `users.onboarding_dismissed_at` (não volta a cada login nem em outro navegador).
+- Para ver de novo: **Rever primeiros passos** no topo do manual (ou
+  `POST /boas-vindas/reabrir`).
+- Modelo: `app/Models/Onboarding.php` (`status`, `dismiss`, `reopen`, `dispensado`).
+  Se a coluna 0011 ainda não existir no banco, o bloco funciona igual (nunca esconde
+  por engano).
+
+### 3. Manual do sistema em `/manual`
+
+- Novo item **Manual** no menu lateral, logo abaixo de **Suporte técnico**.
+- O conteúdo vive em **`docs/MANUAL.md`** (markdown) e é renderizado por
+  `app/Support/Markdown.php` — renderizador próprio, sem Composer, com títulos
+  ancorados, índice lateral, listas, tabelas, citações, código e links. Nada do
+  arquivo é injetado como HTML: tudo é escapado antes da formatação.
+- A página tem **Imprimir / salvar PDF** (CSS `@media print` esconde menu e índice) e
+  mostra a data de atualização e a versão do banco.
+- O manual cobre: primeiros passos, contas e modalidades, lançamentos, cartão e
+  fatura, importação em lote, catálogos, investimentos, relatórios, transferências,
+  suporte, FAQ, histórico de versões e **como manter o manual**.
+
+### Regra permanente do projeto
+
+`AGENTS.md` (raiz do repositório) e a seção 13 do manual registram a regra: **toda
+funcionalidade nova ou alterada precisa atualizar `docs/MANUAL.md`** (a seção do
+módulo e o histórico de versões com a migration da rodada). O `FeaturesTest` falha se
+a versão atual do schema não aparecer no histórico do manual — é o que impede o
+manual de envelhecer.
+
+### Migration e ordem de deploy (0011)
+
+- Migration: **`database/migrations/0011_onboarding_manual.sql`** (coluna
+  `users.onboarding_dismissed_at`, idempotente com `information_schema` + `PREPARE`).
+- SQL avulso: **`database/sql/atualizar_0011_primeiros_passos.sql`** (pode rodar duas
+  vezes; termina com `coluna_0011` = 1).
+- O manual não depende de banco, mas os arquivos `docs/MANUAL.md`, `AGENTS.md` e
+  `app/Support/Markdown.php` precisam subir junto.
+- Versão PostgreSQL regenerada: `database/postgresql/0011_onboarding_manual.pg.sql`.
+
+### Testes da rodada
+
+```
+php tests/FeaturesTest.php    # 178 verificações (manual, onboarding, máscara, 0011)
+php tests/SmokeTest.php       # inclui status/dismiss/reopen dos primeiros passos
+bash tools/validar_tudo.sh    # PHP, JS, paridade SQL, pacote único e smoke test
 ```
 
 ## Atualização automática do banco (28/11/2026 — rodada 3)

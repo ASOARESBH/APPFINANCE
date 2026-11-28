@@ -97,14 +97,16 @@ class RegisterController extends Controller
         }
 
         // ---------- data de nascimento ----------
-        $idade = $this->ageFrom($old['birth_date']);
+        // O campo é digitado (dd/mm/aaaa), então normalizamos para aaaa-mm-dd.
+        $nascimento = $this->normalizeBirthDate($old['birth_date']);
+        $idade = $nascimento !== null ? $this->ageFrom($nascimento) : null;
         if ($old['birth_date'] === '') {
             $errors['birth_date'] = 'Informe sua data de nascimento.';
         } elseif ($idade === null) {
-            $errors['birth_date'] = 'Informe uma data de nascimento válida.';
+            $errors['birth_date'] = 'Digite a data no formato dd/mm/aaaa.';
         } elseif ($idade < 0) {
             $errors['birth_date'] = 'A data de nascimento não pode estar no futuro.';
-        } elseif ((int) substr($old['birth_date'], 0, 4) < 1900) {
+        } elseif ((int) substr((string) $nascimento, 0, 4) < 1900) {
             $errors['birth_date'] = 'Informe um ano de nascimento a partir de 1900.';
         } elseif ($idade < $this->minAge()) {
             $errors['birth_date'] = 'É necessário ter pelo menos ' . $this->minAge() . ' anos para se cadastrar.';
@@ -157,7 +159,7 @@ class RegisterController extends Controller
                 'email'      => $old['email'],
                 'password'   => password_hash($senha, PASSWORD_DEFAULT),
                 'role_id'    => $roleId,
-                'birth_date' => $old['birth_date'],
+                'birth_date' => $nascimento,
                 'ip'         => AuthAttemptService::ip(),
             ]);
 
@@ -228,15 +230,16 @@ class RegisterController extends Controller
         $user   = Auth::user();
         $old    = ['birth_date' => trim((string) ($_POST['birth_date'] ?? ''))];
         $errors = [];
-        $idade  = $this->ageFrom($old['birth_date']);
+        $nascimento = $this->normalizeBirthDate($old['birth_date']);
+        $idade  = $nascimento !== null ? $this->ageFrom($nascimento) : null;
 
         if ($old['birth_date'] === '') {
             $errors['birth_date'] = 'Informe sua data de nascimento.';
         } elseif ($idade === null) {
-            $errors['birth_date'] = 'Informe uma data de nascimento válida.';
+            $errors['birth_date'] = 'Digite a data no formato dd/mm/aaaa.';
         } elseif ($idade < 0) {
             $errors['birth_date'] = 'A data de nascimento não pode estar no futuro.';
-        } elseif ((int) substr($old['birth_date'], 0, 4) < 1900) {
+        } elseif ((int) substr((string) $nascimento, 0, 4) < 1900) {
             $errors['birth_date'] = 'Informe um ano de nascimento a partir de 1900.';
         } elseif ($idade < $this->minAge()) {
             $errors['birth_date'] = 'É necessário ter pelo menos ' . $this->minAge() . ' anos para usar o sistema.';
@@ -265,7 +268,7 @@ class RegisterController extends Controller
                 updated_at = NOW()
             WHERE id = :id
         ");
-        $stmt->execute(['birth_date' => $old['birth_date'], 'id' => (int) $user->id]);
+        $stmt->execute(['birth_date' => $nascimento, 'id' => (int) $user->id]);
 
         Auth::refreshSession();
         AuditLogger::log('complete_profile', 'user', (int) $user->id);
@@ -309,6 +312,32 @@ class RegisterController extends Controller
      * Idade em anos ou null se a data for invalida.
      * Negativo quando a data esta no futuro.
      */
+    /**
+     * Converte a data digitada para o formato do banco (aaaa-mm-dd).
+     * Aceita 05/03/1990, 05-03-1990, 05031990 e 1990-03-05 — quem digita
+     * no teclado não precisa lutar com o seletor de data.
+     */
+    private function normalizeBirthDate(string $entrada): ?string
+    {
+        $texto = trim($entrada);
+        if ($texto === '') {
+            return null;
+        }
+        if (preg_match('/^(\d{2})[\/\-.](\d{2})[\/\-.](\d{4})$/', $texto, $m)) {
+            [$dia, $mes, $ano] = [(int) $m[1], (int) $m[2], (int) $m[3]];
+        } elseif (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $texto, $m)) {
+            [$ano, $mes, $dia] = [(int) $m[1], (int) $m[2], (int) $m[3]];
+        } elseif (preg_match('/^(\d{2})(\d{2})(\d{4})$/', $texto, $m)) {
+            [$dia, $mes, $ano] = [(int) $m[1], (int) $m[2], (int) $m[3]];
+        } else {
+            return null;
+        }
+        if (!checkdate($mes, $dia, $ano)) {
+            return null;
+        }
+        return sprintf('%04d-%02d-%02d', $ano, $mes, $dia);
+    }
+
     private function ageFrom(string $date): ?int
     {
         if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m)) {

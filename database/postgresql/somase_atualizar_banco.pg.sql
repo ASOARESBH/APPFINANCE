@@ -1243,6 +1243,13 @@ CREATE INDEX IF NOT EXISTS "idx_card_payment_sources_payment" ON "card_invoice_p
 
 CREATE INDEX IF NOT EXISTS "idx_transactions_card_invoice" ON "transactions" ("account_id", "type", "status");
 
+-- ===== 0011_onboarding_manual.sql =====
+ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "onboarding_dismissed_at" timestamp NULL;
+
+SELECT (SELECT COUNT(*) FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users'
+          AND COLUMN_NAME = 'onboarding_dismissed_at') AS "coluna_0011";
+
 -- ------------------------------------------------------------
 -- ajusta as sequences de identity apos cargas com id explicito
 -- ------------------------------------------------------------

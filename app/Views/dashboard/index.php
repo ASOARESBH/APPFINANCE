@@ -87,6 +87,8 @@ $chartAria = 'Gráfico de receitas e despesas dos últimos ' . (int) $period . '
     </div>
 <?php endif; ?>
 
+<?php require __DIR__ . '/onboarding.php'; ?>
+
 <section class="kpi-grid" aria-label="Indicadores principais">
     <article class="kpi-card kpi-primary">
         <span class="kpi-label">Saldo total</span>

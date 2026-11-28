@@ -32,8 +32,10 @@ $rotulo   = ['google' => 'Google', 'microsoft' => 'Microsoft'][$provider] ?? 'e-
 
     <label class="field<?= isset($errors['birth_date']) ? ' has-error' : '' ?>">
         <span>Data de nascimento <em>(dd/mm/aaaa)</em></span>
-        <input type="date" name="birth_date" required min="1900-01-01" value="<?= htmlspecialchars($old['birth_date'] ?? '') ?>">
-        <small class="<?= isset($errors['birth_date']) ? 'field-error' : 'field-hint' ?>"><?= $errors['birth_date'] ?? 'É necessário ter pelo menos ' . (int) $minAge . ' anos.' ?></small>
+        <input type="text" name="birth_date" required inputmode="numeric" autocomplete="bday"
+               placeholder="dd/mm/aaaa" maxlength="10" pattern="\d{2}/\d{2}/\d{4}"
+               value="<?= htmlspecialchars($old['birth_date'] ?? '') ?>" data-date-mask>
+        <small class="<?= isset($errors['birth_date']) ? 'field-error' : 'field-hint' ?>"><?= $errors['birth_date'] ?? 'Digite só os números: 05/03/1990. É necessário ter pelo menos ' . (int) $minAge . ' anos.' ?></small>
     </label>
 
     <label class="auth-check auth-terms<?= isset($errors['terms']) ? ' has-error' : '' ?>">

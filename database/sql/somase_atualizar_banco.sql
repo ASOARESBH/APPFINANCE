@@ -1039,6 +1039,20 @@ SET @sql := IF(@has = 0,
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- ============================================================
+-- 0011_onboarding_manual.sql — incluída integralmente (idempotente)
+-- ============================================================
+SET @has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users'
+               AND COLUMN_NAME = 'onboarding_dismissed_at');
+SET @sql := IF(@has = 0,
+    'ALTER TABLE `users` ADD COLUMN `onboarding_dismissed_at` DATETIME NULL AFTER `last_login_at`',
+    'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SELECT (SELECT COUNT(*) FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users'
+          AND COLUMN_NAME = 'onboarding_dismissed_at') AS `coluna_0011`;
+
+-- ============================================================
 -- VERIFICACAO FINAL — esperado: 1 em cada coluna abaixo
 -- ============================================================
 SELECT

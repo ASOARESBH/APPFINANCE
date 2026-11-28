@@ -7,6 +7,7 @@ use App\Models\Account;
 use App\Models\Category;
 use App\Models\CostCenter;
 use App\Models\Investment;
+use App\Models\Onboarding;
 use App\Models\Transaction;
 use DateTimeImmutable;
 
@@ -46,6 +47,22 @@ class DashboardController extends Controller
             'overdueCount' => $transactions->overdueCount($userId),
             'period' => $months,
             'monthLabel' => $current->format('m/Y'),
+            'onboarding' => (new Onboarding())->status($userId),
         ]);
+    }
+
+    /** POST /boas-vindas/dispensar — o usuário fecha o roteiro de primeiros passos. */
+    public function dismissOnboarding(): void
+    {
+        (new Onboarding())->dismiss((int) Auth::user()->id);
+        $_SESSION['flash'] = ['type' => 'success', 'message' => 'Tudo bem! O manual fica no menu, abaixo de Suporte técnico, quando precisar.'];
+        $this->redirect('/dashboard');
+    }
+
+    /** POST /boas-vindas/reabrir — volta a mostrar o roteiro. */
+    public function reopenOnboarding(): void
+    {
+        (new Onboarding())->reopen((int) Auth::user()->id);
+        $this->redirect('/dashboard');
     }
 }

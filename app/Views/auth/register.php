@@ -67,8 +67,10 @@ $microsoftOk = isset($providers['microsoft']);
 
     <label class="field<?= $temErro('birth_date') ?>">
         <span>Data de nascimento <em>(dd/mm/aaaa)</em></span>
-        <input type="date" name="birth_date" id="reg-birth" required min="1900-01-01" value="<?= $val('birth_date') ?>" data-validate="birth">
-        <small class="<?= $descreve('birth_date') ?>"><?= $errors['birth_date'] ?? 'É necessário ter pelo menos ' . (int) $minAge . ' anos.' ?></small>
+        <input type="text" name="birth_date" id="reg-birth" required inputmode="numeric" autocomplete="bday"
+               placeholder="dd/mm/aaaa" maxlength="10" pattern="\d{2}/\d{2}/\d{4}"
+               value="<?= $val('birth_date') ?>" data-validate="birth" data-date-mask>
+        <small class="<?= $descreve('birth_date') ?>"><?= $errors['birth_date'] ?? 'Digite só os números: 05/03/1990. É necessário ter pelo menos ' . (int) $minAge . ' anos.' ?></small>
     </label>
 
     <label class="field<?= $temErro('password') ?>">

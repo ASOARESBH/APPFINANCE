@@ -112,6 +112,35 @@ try {
     $primeiraCompra = (new Transaction())->findForUser($compras[0], $userId);
     check($primeiraCompra->status === 'pending', 'compra abatida em parte continua pendente');
     $fatura->pay($userId, $cartaoId, ['paid_on' => date('Y-m-d'), 'mode' => 'total', 'allocations' => [$accountIds[0] => '150,00']]);
+
+    /* ------------------------------------------------------------------
+     | Primeiros passos (0011): usuario recem-criado, sem conta
+     | ---------------------------------------------------------------- */
+    $onboarding = new \App\Models\Onboarding();
+    $emailOnboarding = 'smoke.onboarding.' . date('YmdHis') . '@teste.local';
+    $pdo->prepare("INSERT INTO users (name, email, password, role_id, status, created_at)
+                   VALUES ('Smoke Onboarding', ?, ?, 2, 'active', NOW())")
+        ->execute([$emailOnboarding, password_hash('Teste@12345', PASSWORD_DEFAULT)]);
+    $onboardingUserId = (int) $pdo->lastInsertId();
+    try {
+        $st = $onboarding->status($onboardingUserId);
+        check(($st['show'] ?? false) === true, 'primeiros passos aparecem para quem ainda nao tem conta');
+        check(($st['done'] ?? -1) === 0, 'usuario novo comeca com 0 passos concluidos');
+        check(count($st['steps']) === 3, 'o roteiro tem tres passos');
+        check($st['steps'][0]['url'] === '/contas/nova', 'o primeiro passo leva para /contas/nova');
+        check($st['steps'][2]['url'] === '/lancamentos/novo', 'o ultimo passo leva para /lancamentos/novo');
+        check($onboarding->dispensado($onboardingUserId) === false, 'card nao esta dispensado no inicio');
+        $onboarding->dismiss($onboardingUserId);
+        check($onboarding->dispensado($onboardingUserId) === true, 'esconder grava a dispensa');
+        check(($onboarding->status($onboardingUserId)['show'] ?? true) === false, 'card nao aparece depois de escondido');
+        $onboarding->reopen($onboardingUserId);
+        check($onboarding->dispensado($onboardingUserId) === false, 'reabrir limpa a dispensa');
+        check(($onboarding->status($onboardingUserId)['show'] ?? false) === true, 'card volta a aparecer ao reabrir');
+    } finally {
+        $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$onboardingUserId]);
+    }
+    check($pdo->query("SELECT COUNT(*) FROM users WHERE email = " . $pdo->quote($emailOnboarding))->fetchColumn() == 0, 'usuario do teste de primeiros passos foi removido');
+
     check(abs($fatura->openTotal($userId, $cartaoId)) < 0.01, 'pagamento total zera a fatura do cartão');
     check((new Transaction())->findForUser($compras[0], $userId)->status === 'paid', 'compra fica paga quando a fatura é quitada');
     echo "SMOKE TEST PASSOU\n";

@@ -531,6 +531,52 @@
     };
 
 
+    /* ---------- data digitada no teclado (dd/mm/aaaa) ---------- */
+    // O usuário digita só números e as barras entram sozinhas. Aceita colar
+    // 05031990, 05/03/1990 ou 05-03-1990. Serve para qualquer campo com
+    // data-date-mask (data de nascimento no cadastro e no completar perfil).
+    const initDateMasks = () => {
+        const mascara = (digitos) => {
+            const d = digitos.slice(0, 8);
+            if (d.length <= 2) return d;
+            if (d.length <= 4) return d.slice(0, 2) + '/' + d.slice(2);
+            return d.slice(0, 2) + '/' + d.slice(2, 4) + '/' + d.slice(4);
+        };
+
+        document.querySelectorAll('[data-date-mask]').forEach((input) => {
+            if (input.dataset.maskReady === '1') return;
+            input.dataset.maskReady = '1';
+
+            const formatar = () => {
+                const anterior = input.value;
+                const digitos = anterior.replace(/\D/g, '');
+                const novo = mascara(digitos);
+                if (novo === anterior) return;
+                input.value = novo;
+                // digitação sempre acrescenta no fim: cursor acompanha o texto
+                if (typeof input.setSelectionRange === 'function') {
+                    input.setSelectionRange(novo.length, novo.length);
+                }
+            };
+
+            input.addEventListener('input', formatar);
+            input.addEventListener('paste', () => setTimeout(formatar, 0));
+            input.addEventListener('blur', () => {
+                const digitos = input.value.replace(/\D/g, '');
+                // dd/mm/aa digitado com dois dígitos de ano vira 19xx (ou 20xx)
+                if (digitos.length === 6) {
+                    const ano = Number(digitos.slice(4));
+                    const seculo = ano > 30 ? '19' : '20';
+                    input.value = mascara(digitos.slice(0, 4) + seculo + digitos.slice(4));
+                }
+                if (digitos.length > 0 && digitos.length < 8 && digitos.length !== 6) {
+                    input.value = mascara(digitos);
+                }
+            });
+            formatar();
+        });
+    };
+
     /* ---------- cadastro: validação e força da senha ---------- */
     const initRegister = () => {
         const form = document.querySelector('[data-register-form]');
@@ -560,9 +606,19 @@
             small.dataset.hint = small.textContent.trim();
         });
 
+        // Aceita o que o usuário digitou (dd/mm/aaaa) e também aaaa-mm-dd.
+        const paraISO = (valor) => {
+            const texto = String(valor || '').trim();
+            const br = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(texto);
+            if (br) return `${br[3]}-${br[2]}-${br[1]}`;
+            if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return texto;
+            return null;
+        };
+
         const idade = (valor) => {
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) return null;
-            const nasc = new Date(valor + 'T00:00:00');
+            const iso = paraISO(valor);
+            if (!iso) return null;
+            const nasc = new Date(iso + 'T00:00:00');
             if (Number.isNaN(nasc.getTime())) return null;
             const hoje = new Date();
             let anos = hoje.getFullYear() - nasc.getFullYear();
@@ -590,9 +646,9 @@
         const checarNascimento = () => {
             if (!birth.value) return 'Informe sua data de nascimento.';
             const anos = idade(birth.value);
-            if (anos === null) return 'Informe uma data válida.';
+            if (anos === null) return 'Digite a data no formato dd/mm/aaaa.';
             if (anos < 0) return 'A data não pode estar no futuro.';
-            if (Number(birth.value.slice(0, 4)) < 1900) return 'Informe um ano a partir de 1900.';
+            if (Number(paraISO(birth.value).slice(0, 4)) < 1900) return 'Informe um ano a partir de 1900.';
             if (anos < minAge) return `É necessário ter pelo menos ${minAge} anos.`;
             return '';
         };
@@ -681,6 +737,7 @@
         initShell();
         initForms();
         initPasswordToggles();
+        initDateMasks();
         initLogin();
         initRegister();
         initModalityMenu();

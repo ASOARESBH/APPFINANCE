@@ -193,7 +193,7 @@ check(class_exists(Migrator::class), 'existe o motor de migrations (App\Core\Mig
 check(method_exists(Migrator::class, 'autoApply'), 'Migrator::autoApply existe');
 check(method_exists(Migrator::class, 'applyPending'), 'Migrator::applyPending existe');
 check(method_exists(Migrator::class, 'pendingSql'), 'Migrator::pendingSql existe');
-check(Schema::version() === '0010', 'versao de schema esperada pelo codigo', '0010', Schema::version());
+check(Schema::version() === '0011', 'versao de schema esperada pelo codigo', '0011', Schema::version());
 check(method_exists(Schema::class, 'boot'), 'Schema::boot existe');
 check(method_exists(Schema::class, 'markBootCache'), 'Schema::markBootCache existe');
 
@@ -209,6 +209,7 @@ check(str_contains($atualizador, "isset(\$_GET['sql'])"), 'atualizador baixa o S
 check(str_contains($atualizador, 'Atualização automática'), 'atualizador mostra o estado da automacao');
 check(str_contains($atualizador, "'0009_credit_cards.sql' => ["), 'atualizador conhece a migration 0009');
 check(str_contains($atualizador, "'0010_card_invoice_payments.sql' => ["), 'atualizador conhece a migration 0010');
+check(str_contains($atualizador, "'0011_onboarding_manual.sql' => ["), 'atualizador conhece a migration 0011');
 
 grupo('SQL avulso da 0009 (para phpMyAdmin)');
 $sqlAvulso = __DIR__ . '/../database/sql/atualizar_0009_cartao.sql';
@@ -265,6 +266,93 @@ $indexTxs = (string) file_get_contents(__DIR__ . '/../app/Views/transactions/ind
 check(str_contains($indexTxs, 'pay-card'), 'lista de lancamentos tem o link Pagar fatura para cartao');
 $modeloTx = (string) file_get_contents(__DIR__ . '/../app/Models/Transaction.php');
 check(substr_count($modeloTx, 'a.account_type AS account_type') >= 3, 'consultas de lancamento trazem o tipo da conta', 3, substr_count($modeloTx, 'a.account_type AS account_type'));
+
+
+/* ------------------------------------------------------------------
+ | Manual do sistema e primeiros passos (0011)
+ | ---------------------------------------------------------------- */
+grupo('Manual do sistema');
+$manual = __DIR__ . '/../docs/MANUAL.md';
+check(is_file($manual), 'docs/MANUAL.md existe');
+$textoManual = is_file($manual) ? (string) file_get_contents($manual) : '';
+foreach (['## 1. Primeiros passos', '## 2. Contas', '## 3. Lançamentos', '## 4. Cartão de crédito e fatura',
+          '## 5. Importação em lote', '## 8. Relatórios', '## 12. Histórico de versões', '## 13. Como manter este manual'] as $secao) {
+    check(str_contains($textoManual, $secao), 'manual tem a secao "' . $secao . '"');
+}
+check(str_contains($textoManual, '**0011**'), 'historico do manual cita a versao 0011');
+check(str_contains($textoManual, '**' . Schema::version() . '**'), 'manual cita a versao atual do schema', Schema::version());
+check(str_contains($textoManual, 'Data de nascimento'), 'manual explica a data de nascimento digitada');
+check(str_contains($textoManual, 'dd/mm/aaaa'), 'manual mostra o formato dd/mm/aaaa');
+check(substr_count($textoManual, '|') > 10, 'manual usa tabelas markdown', true, substr_count($textoManual, '|'));
+
+$htmlManual = \App\Support\Markdown::toHtml($textoManual);
+check(str_contains($htmlManual, '<h1 id="manual-do-somase">'), 'Markdown gera o h1 com ancora');
+check(str_contains($htmlManual, '<h2 id="lancamentos">'), 'ancora ignora o numero da secao', 'lancamentos');
+check(str_contains($htmlManual, '<table>'), 'Markdown gera tabela');
+check(str_contains($htmlManual, '<th>'), 'tabela tem cabecalho');
+check(str_contains($htmlManual, '<ol>') && str_contains($htmlManual, '<li>'), 'Markdown gera lista numerada');
+check(substr_count($htmlManual, '<ol>') < 20, 'listas numeradas nao se repetem a cada item', true, substr_count($htmlManual, '<ol>'));
+check(!str_contains($htmlManual, '<script'), 'Markdown nao injeta script do arquivo');
+check(str_contains($htmlManual, '<blockquote>'), 'Markdown gera citacao');
+$tocManual = \App\Support\Markdown::toc($textoManual);
+check(count($tocManual) >= 18, 'indice do manual tem as secoes', '>=18', count($tocManual));
+check(($tocManual[0]['id'] ?? '') === 'primeiros-passos', 'primeiro item do indice aponta para primeiros-passos', 'primeiros-passos', $tocManual[0]['id'] ?? null);
+check(\App\Support\Markdown::slug('3. Lançamentos') === 'lancamentos', 'slug remove numeracao', 'lancamentos', \App\Support\Markdown::slug('3. Lançamentos'));
+check(\App\Support\Markdown::slug('Pagar a fatura') === 'pagar-a-fatura', 'slug sem acento e com hifen', 'pagar-a-fatura', \App\Support\Markdown::slug('Pagar a fatura'));
+
+check(class_exists(\App\Controllers\ManualController::class), 'existe o ManualController');
+check(is_file(__DIR__ . '/../app/Views/manual/index.php'), 'tela do manual existe');
+check(str_contains($rotas, "Router::get('/manual'"), 'rota GET /manual registrada');
+$viewManual = (string) file_get_contents(__DIR__ . '/../app/Views/manual/index.php');
+check(str_contains($viewManual, 'manual-toc'), 'tela do manual tem indice lateral');
+check(str_contains($viewManual, 'data-print-manual'), 'tela do manual tem botao de imprimir');
+$header = (string) file_get_contents(__DIR__ . '/../app/Views/layout/app_header.php');
+check(str_contains($header, 'href="/manual"'), 'menu tem o link do manual');
+check(strpos($header, 'href="/manual"') > strpos($header, '/suporte'), 'manual aparece depois de Suporte tecnico');
+
+grupo('Primeiros passos (onboarding)');
+check(class_exists(\App\Models\Onboarding::class), 'existe o modelo App\Models\Onboarding');
+foreach (['status', 'dismiss', 'reopen', 'dispensado'] as $metodo) {
+    check(method_exists(\App\Models\Onboarding::class, $metodo), 'Onboarding::' . $metodo . ' existe');
+}
+check(is_file(__DIR__ . '/../app/Views/dashboard/onboarding.php'), 'card de primeiros passos existe');
+$viewOnboarding = (string) file_get_contents(__DIR__ . '/../app/Views/dashboard/onboarding.php');
+check(str_contains($viewOnboarding, '/boas-vindas/dispensar'), 'card tem botao de esconder');
+check(str_contains($viewOnboarding, 'href="/manual"'), 'card aponta para o manual');
+$dashView = (string) file_get_contents(__DIR__ . '/../app/Views/dashboard/index.php');
+check(str_contains($dashView, "onboarding.php"), 'painel inclui o card de primeiros passos');
+$dashController = (string) file_get_contents(__DIR__ . '/../app/Controllers/DashboardController.php');
+check(str_contains($dashController, "'onboarding'"), 'painel passa os dados do onboarding');
+check(str_contains($rotas, "/boas-vindas/dispensar"), 'rota POST /boas-vindas/dispensar registrada');
+check(str_contains($rotas, "/boas-vindas/reabrir"), 'rota POST /boas-vindas/reabrir registrada');
+$migracao0011 = __DIR__ . '/../database/migrations/0011_onboarding_manual.sql';
+check(is_file($migracao0011), 'migration 0011 existe');
+$conteudo0011 = is_file($migracao0011) ? (string) file_get_contents($migracao0011) : '';
+check(str_contains($conteudo0011, 'onboarding_dismissed_at'), 'migration 0011 cria onboarding_dismissed_at');
+check(str_contains($conteudo0011, 'information_schema.COLUMNS'), 'migration 0011 confere antes de alterar');
+check(str_contains($conteudo0011, 'PREPARE stmt FROM @sql'), 'migration 0011 e idempotente');
+$sql0011 = __DIR__ . '/../database/sql/atualizar_0011_primeiros_passos.sql';
+check(is_file($sql0011), 'SQL avulso da 0011 existe');
+$conteudoSql0011 = is_file($sql0011) ? (string) file_get_contents($sql0011) : '';
+check(str_contains($conteudoSql0011, 'onboarding_dismissed_at'), 'SQL avulso da 0011 cria a coluna');
+check(str_contains($conteudoSql0011, 'coluna_0011'), 'SQL avulso da 0011 termina com a conferencia');
+
+grupo('Data de nascimento digitada');
+$registro = (string) file_get_contents(__DIR__ . '/../app/Views/auth/register.php');
+check(str_contains($registro, 'data-date-mask'), 'cadastro usa mascara de data');
+check(str_contains($registro, 'placeholder="dd/mm/aaaa"'), 'cadastro mostra o exemplo dd/mm/aaaa');
+check(str_contains($registro, 'inputmode="numeric"'), 'cadastro abre o teclado numerico no celular');
+check(!str_contains($registro, 'type="date"'), 'cadastro nao usa mais o seletor de data');
+$completar = (string) file_get_contents(__DIR__ . '/../app/Views/auth/complete.php');
+check(str_contains($completar, 'data-date-mask'), 'completar cadastro usa a mascara');
+$js = (string) file_get_contents(__DIR__ . '/../public/assets/js/app.js');
+check(str_contains($js, 'initDateMasks'), 'JS tem initDateMasks');
+check(str_contains($js, 'data-date-mask'), 'JS liga a mascara pelo atributo');
+check(str_contains($js, 'dd/mm/aaaa'), 'JS avisa o formato dd/mm/aaaa');
+$controlador = (string) file_get_contents(__DIR__ . '/../app/Controllers/RegisterController.php');
+check(str_contains($controlador, 'normalizeBirthDate'), 'controller normaliza a data digitada');
+check(substr_count($controlador, 'normalizeBirthDate(') >= 3, 'normalizacao usada no cadastro e no completar', 3, substr_count($controlador, 'normalizeBirthDate('));
+check(str_contains($controlador, 'checkdate'), 'controller valida a data com checkdate');
 
 /* ------------------------------------------------------------------
  | Resultado

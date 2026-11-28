@@ -1605,3 +1605,72 @@ body.auth-body {
 .invoice-footer .field:first-child { max-width: 200px; }
 .invoice-amount .field { max-width: 260px; }
 .invoice-table .select-col, .invoice-table .select-cell { width: 42px; }
+
+/* ---------- ícone do manual ---------- */
+.nav-icon[data-icon="book"] { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5z'/%3E%3Cpath d='M20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5A1.5 1.5 0 0 0 20 18.5z'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5z'/%3E%3Cpath d='M20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5A1.5 1.5 0 0 0 20 18.5z'/%3E%3C/svg%3E"); }
+.logout-link.is-active { color: var(--brand-blue-2, #7fb2ff); }
+
+/* ---------- primeiros passos (primeiro acesso) ---------- */
+.onboarding-card { background: linear-gradient(160deg, rgba(31, 111, 224, .16), rgba(67, 193, 58, .07)); border: 1px solid rgba(96, 150, 230, .38); border-radius: 14px; padding: 18px 20px; margin: 0 0 16px; }
+.onboarding-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.onboarding-head h2 { font-size: 1.2rem; margin: 4px 0 4px; color: #eaf1ff; }
+.onboarding-head p { margin: 0; color: #b9c9e2; font-size: .9rem; max-width: 640px; }
+.onboarding-dismiss { margin: 0; }
+.onboarding-progress { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .1); margin: 16px 0 6px; overflow: hidden; }
+.onboarding-progress span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #43c13a, #7ee06f); transition: width .3s ease; }
+.onboarding-count { margin: 0 0 12px; font-size: .78rem; color: #93a8c6; }
+.onboarding-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.onboarding-step { display: grid; grid-template-columns: 30px 1fr auto; gap: 12px; align-items: center; background: rgba(8, 20, 36, .55); border: 1px solid rgba(120, 150, 190, .2); border-radius: 10px; padding: 10px 12px; }
+.onboarding-step.is-done { border-color: rgba(67, 193, 58, .35); background: rgba(67, 193, 58, .08); }
+.onboarding-number { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(31, 111, 224, .25); color: #cfe0ff; font-size: .8rem; font-weight: 700; }
+.onboarding-step.is-done .onboarding-number { background: rgba(67, 193, 58, .3); color: #b7f5b1; }
+.onboarding-text { display: flex; flex-direction: column; gap: 2px; }
+.onboarding-text strong { color: #e6eefb; font-size: .92rem; }
+.onboarding-text small { color: #93a8c6; font-size: .8rem; }
+.onboarding-foot { margin: 12px 0 0; font-size: .82rem; color: #93a8c6; }
+.onboarding-foot a { color: #7fb2ff; }
+@media (max-width: 720px) {
+    .onboarding-step { grid-template-columns: 30px 1fr; }
+    .onboarding-step .button { grid-column: 2; justify-self: start; }
+}
+
+/* ---------- manual do sistema ---------- */
+.manual-head { align-items: flex-start; }
+.manual-head .page-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.manual-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 18px; align-items: start; }
+.manual-toc { position: sticky; top: 16px; background: var(--panel, #101c2e); border: 1px solid rgba(120, 150, 190, .18); border-radius: 12px; padding: 14px 12px; max-height: calc(100vh - 90px); overflow: auto; }
+.manual-toc-title { margin: 0 0 8px; font-size: .7rem; letter-spacing: .14em; text-transform: uppercase; color: #8ea2bd; }
+.manual-toc nav { display: flex; flex-direction: column; gap: 2px; }
+.manual-toc-link { display: block; padding: 5px 8px; border-radius: 7px; color: #b9c7db; font-size: .82rem; text-decoration: none; }
+.manual-toc-link.nivel-3 { padding-left: 18px; font-size: .78rem; color: #93a8c6; }
+.manual-toc-link:hover { background: rgba(31, 111, 224, .16); color: #eaf1ff; }
+.manual-body { background: var(--panel, #101c2e); border: 1px solid rgba(120, 150, 190, .18); border-radius: 12px; padding: 26px 30px; color: #cfdaea; font-size: .95rem; line-height: 1.65; }
+.manual-body > h1:first-child { margin-top: 0; }
+.manual-body h1 { font-size: 1.6rem; color: #eef4ff; margin: 0 0 12px; }
+.manual-body h2 { font-size: 1.2rem; color: #eef4ff; margin: 28px 0 10px; padding-bottom: 6px; border-bottom: 1px solid rgba(120, 150, 190, .2); scroll-margin-top: 16px; }
+.manual-body h3 { font-size: 1rem; color: #dbe7fb; margin: 18px 0 6px; }
+.manual-body p { margin: 0 0 10px; }
+.manual-body strong { color: #ffffff; }
+.manual-body a { color: #7fb2ff; }
+.manual-body ul, .manual-body ol { margin: 0 0 12px 20px; padding: 0; }
+.manual-body li { margin-bottom: 5px; }
+.manual-body code { background: rgba(31, 111, 224, .18); color: #bcd6ff; padding: 1px 5px; border-radius: 4px; font-size: .86em; }
+.manual-body blockquote { margin: 14px 0; padding: 10px 14px; border-left: 3px solid #43c13a; background: rgba(67, 193, 58, .08); border-radius: 0 8px 8px 0; color: #c9d8ec; }
+.manual-body hr { border: 0; border-top: 1px solid rgba(120, 150, 190, .2); margin: 22px 0; }
+.manual-code { background: #0a1526; border: 1px solid rgba(120, 150, 190, .18); border-radius: 8px; padding: 12px 14px; overflow: auto; font-size: .82rem; }
+.manual-code code { background: none; padding: 0; color: #b9d2f7; }
+.manual-table { overflow: auto; margin: 10px 0 14px; }
+.manual-body table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.manual-body th, .manual-body td { text-align: left; padding: 7px 10px; border-bottom: 1px solid rgba(120, 150, 190, .16); vertical-align: top; }
+.manual-body th { background: rgba(31, 111, 224, .12); color: #eaf1ff; }
+@media (max-width: 980px) {
+    .manual-layout { grid-template-columns: 1fr; }
+    .manual-toc { position: static; max-height: none; order: -1; }
+    .manual-body { padding: 20px 16px; }
+}
+@media print {
+    .sidebar, .topbar, .manual-toc, .manual-head .page-actions, .onboarding-card { display: none !important; }
+    .manual-layout { display: block; }
+    .manual-body { border: 0; padding: 0; color: #000; background: #fff; }
+    .manual-body h1, .manual-body h2, .manual-body h3, .manual-body strong { color: #000; }
+}

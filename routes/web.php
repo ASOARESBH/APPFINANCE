@@ -53,6 +53,10 @@ Router::group([
     Router::post('/cadastro/completar', 'RegisterController@completeStore');
 
     Router::get('/dashboard', 'DashboardController@index');
+    // Primeiros passos do primeiro acesso e manual do sistema
+    Router::post('/boas-vindas/dispensar', 'DashboardController@dismissOnboarding');
+    Router::post('/boas-vindas/reabrir', 'DashboardController@reopenOnboarding');
+    Router::get('/manual', 'ManualController@index');
 
     Router::get('/lancamentos', 'TransactionController@index');
     Router::get('/lancamentos/novo', 'TransactionController@create');
