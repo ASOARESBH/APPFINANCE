@@ -1495,7 +1495,7 @@ body.auth-body {
     .filter-card select, .filter-card input, .filter-card .date-field, .filter-card .button { flex: 1 1 100%; width: 100%; }
     .filter-card .date-field input { width: 100%; }
 }
-.action-item { display: block; padding: 8px 9px; border-radius: 7px; color: var(--text); font-size: 11.5px; font-weight: 600; }
+.action-item { display: block; padding: 8px 9px; border-radius: 7px; color: var(--text); font-size: 11.5px; font-weight: 600; text-align: left; }
 .action-item:hover { background: var(--surface-2); color: #fff; }
 .action-popover.is-floating {
     position: fixed; top: auto; right: auto; z-index: 60;
