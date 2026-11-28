@@ -212,6 +212,10 @@ Esta rodada adiciona três frentes que conversam entre si:
 - Ao abrir sem filtros, a lista mostra **somente despesas do mês corrente** (tipo `expense`, de 1º ao último dia) e exibe o chip "Mostrando apenas débitos de novembro de 2026" com o link **Ver todos** (`?filtro=1` desliga o padrão).
 - Mini dashboard com cinco cartões a partir de `Transaction::summary()`: **Despesas no mês** (pagas), **Receitas no mês** (recebidas), **Receitas pendentes** (previstas + atrasadas), **Despesas pendentes** (pendentes + atrasadas) e **Receitas × Despesas** (resultado do mês).
 - Os filtros de data, tipo, conta, categoria, centro de custo e busca continuam disponíveis; qualquer envio do formulário desliga o padrão.
+- A coluna **Vencimento** mostra a data e, quando o lançamento está em aberto, o prazo relativo ("vence hoje", "em 5 dias", "8 dias em atraso") em âmbar/vermelho; lançamentos sem vencimento exibem "—".
+- Ações da linha: **✓ Pagar** (ou **Receber**, em receitas) dá baixa em um clique, gravando `payment_date` e movimentando o saldo da conta. O menu **•••** reúne Editar, Duplicar, Marcar como paga/recebida e Excluir.
+- O menu **•••** é posicionado com `position: fixed` a partir do botão (`initRowMenus`), porque o `overflow-x` da tabela recortava o popover; ele reposiciona ao rolar e abre para cima quando falta espaço embaixo.
+- Depois da baixa, o usuário volta para a mesma listagem filtrada (`return_to`, aceito apenas para caminhos internos de `/lancamentos`).
 
 ### 3. Lançamentos em MAIÚSCULA e forma "DÉBITO EM CONTA"
 - `FinanceService` normaliza descrição e observação com `mb_strtoupper` (acentos preservados) antes de gravar; o formulário também aplica maiúsculas enquanto se digita.

@@ -3,6 +3,7 @@ $money = static fn($value) => 'R$ ' . number_format((float) $value, 2, ',', '.')
 $statusLabels = ['pending'=>'Pendente','paid'=>'Paga','overdue'=>'Vencida','cancelled'=>'Cancelada','expected'=>'Prevista','received'=>'Recebida','late'=>'Atrasada'];
 $typeLabels = ['income'=>'Receita','expense'=>'Despesa','transfer'=>'Transferência'];
 $query = static fn(array $extra = []) => http_build_query(array_filter(array_merge($filters, $extra), static fn($v) => $v !== '' && $v !== null));
+$returnTo = htmlspecialchars($_SERVER['REQUEST_URI'] ?? '/lancamentos', ENT_QUOTES, 'UTF-8');
 $meses = ['01'=>'janeiro','02'=>'fevereiro','03'=>'março','04'=>'abril','05'=>'maio','06'=>'junho','07'=>'julho','08'=>'agosto','09'=>'setembro','10'=>'outubro','11'=>'novembro','12'=>'dezembro'];
 $mesAtual = $meses[date('m')] . ' de ' . date('Y');
 
@@ -109,11 +110,43 @@ $rotuloPeriodo = $padraoDebitos ? 'Débitos de ' . $mesAtual : ($periodoAtivo ? 
     <?php else: ?>
         <div class="transaction-table-wrap">
             <table class="data-table">
-                <thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Conta</th><th>Status</th><th class="align-right">Valor</th><th></th></tr></thead>
+                <thead><tr><th>Data</th><th>Vencimento</th><th>Descrição</th><th>Categoria</th><th>Conta</th><th>Status</th><th class="align-right">Valor</th><th></th></tr></thead>
                 <tbody>
                 <?php foreach ($transactions as $item): ?>
+                    <?php
+                    // Vencimento: mostra a data e, quando ainda está em aberto, o quanto falta ou atrasou.
+                    $vencimento = !empty($item->due_date) ? $item->due_date : null;
+                    $emAberto = in_array($item->status, ['pending', 'expected', 'overdue', 'late'], true);
+                    $vencimentoClasse = '';
+                    $vencimentoNota = '';
+                    if ($vencimento && $emAberto) {
+                        $hoje = new DateTimeImmutable('today');
+                        $alvo = new DateTimeImmutable(date('Y-m-d', strtotime($vencimento)));
+                        $dias = (int) $hoje->diff($alvo)->format('%r%a');
+                        if ($dias < 0) {
+                            $vencimentoClasse = 'is-late';
+                            $vencimentoNota = abs($dias) . ' dia' . (abs($dias) === 1 ? '' : 's') . ' em atraso';
+                        } elseif ($dias === 0) {
+                            $vencimentoClasse = 'is-today';
+                            $vencimentoNota = 'vence hoje';
+                        } elseif ($dias <= 7) {
+                            $vencimentoClasse = 'is-soon';
+                            $vencimentoNota = 'em ' . $dias . ' dia' . ($dias === 1 ? '' : 's');
+                        }
+                    }
+                    $podeBaixar = $item->type !== 'transfer' && $emAberto;
+                    $jaBaixado = $item->type !== 'transfer' && in_array($item->status, ['paid', 'received'], true);
+                    ?>
                     <tr>
                         <td data-label="Data"><?= date('d/m/Y', strtotime($item->transaction_date)) ?></td>
+                        <td data-label="Vencimento" class="due-cell <?= $vencimentoClasse ?>">
+                            <?php if ($vencimento): ?>
+                                <strong><?= date('d/m/Y', strtotime($vencimento)) ?></strong>
+                                <?php if ($vencimentoNota): ?><small><?= htmlspecialchars($vencimentoNota) ?></small><?php endif; ?>
+                            <?php else: ?>
+                                <span class="muted-text">—</span>
+                            <?php endif; ?>
+                        </td>
                         <td data-label="Descrição">
                             <div class="transaction-name">
                                 <span class="type-dot <?= htmlspecialchars($item->type) ?>"></span>
@@ -128,10 +161,23 @@ $rotuloPeriodo = $padraoDebitos ? 'Débitos de ' . $mesAtual : ($periodoAtivo ? 
                         <td data-label="Status"><span class="status-badge status-<?= htmlspecialchars($item->status) ?>"><?= htmlspecialchars($statusLabels[$item->status] ?? $item->status) ?></span></td>
                         <td data-label="Valor" class="align-right amount <?= $item->type === 'income' ? 'positive' : ($item->type === 'expense' ? 'negative' : '') ?>"><?= $item->type === 'income' ? '+' : ($item->type === 'expense' ? '-' : '') ?><?= $money($item->amount) ?></td>
                         <td class="row-actions">
-                            <a class="action-link" href="/lancamentos/<?= (int) $item->id ?>/editar">Editar</a>
-                            <details class="action-menu"><summary>•••</summary><div class="action-popover">
+                            <?php if ($podeBaixar): ?>
+                                <form method="post" action="/lancamentos/<?= (int) $item->id ?>/status" class="pay-form">
+                                    <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'] ?? '') ?>">
+                                    <input type="hidden" name="status" value="<?= $item->type === 'income' ? 'received' : 'paid' ?>">
+                                    <input type="hidden" name="return_to" value="<?= $returnTo ?>">
+                                    <button type="submit" class="pay-button" title="<?= $item->type === 'income' ? 'Marcar como recebida' : 'Marcar como paga' ?>" aria-label="<?= $item->type === 'income' ? 'Marcar como recebida' : 'Marcar como paga' ?>">
+                                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg>
+                                        <span><?= $item->type === 'income' ? 'Receber' : 'Pagar' ?></span>
+                                    </button>
+                                </form>
+                            <?php elseif ($jaBaixado): ?>
+                                <span class="paid-flag" title="<?= $item->type === 'income' ? 'Recebida' : 'Paga' ?>">✓</span>
+                            <?php endif; ?>
+                            <details class="action-menu"><summary aria-label="Mais ações" title="Mais ações">•••</summary><div class="action-popover">
+                                <a class="action-item" href="/lancamentos/<?= (int) $item->id ?>/editar">Editar</a>
                                 <form method="post" action="/lancamentos/<?= (int) $item->id ?>/duplicar"><input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'] ?? '') ?>"><button type="submit">Duplicar</button></form>
-                                <?php if ($item->type !== 'transfer'): ?><form method="post" action="/lancamentos/<?= (int) $item->id ?>/status"><input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'] ?? '') ?>"><input type="hidden" name="status" value="<?= $item->type === 'income' ? 'received' : 'paid' ?>"><button type="submit">Marcar como <?= $item->type === 'income' ? 'recebida' : 'paga' ?></button></form><?php endif; ?>
+                                <?php if ($podeBaixar): ?><form method="post" action="/lancamentos/<?= (int) $item->id ?>/status"><input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'] ?? '') ?>"><input type="hidden" name="status" value="<?= $item->type === 'income' ? 'received' : 'paid' ?>"><input type="hidden" name="return_to" value="<?= $returnTo ?>"><button type="submit">Marcar como <?= $item->type === 'income' ? 'recebida' : 'paga' ?></button></form><?php endif; ?>
                                 <form method="post" action="/lancamentos/<?= (int) $item->id ?>/excluir" data-confirm="Excluir este lançamento?"><input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'] ?? '') ?>"><button type="submit" class="danger-text">Excluir</button></form>
                             </div></details>
                         </td>

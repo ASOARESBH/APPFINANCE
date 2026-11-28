@@ -237,6 +237,72 @@
         });
     };
 
+    /* ---------- menu de acoes da tabela (•••) ---------- */
+    // A tabela tem rolagem horizontal (overflow), que recorta um popover
+    // absoluto. Por isso o menu e posicionado com position: fixed a partir
+    // do botao, ficando sempre visivel, e fecha ao rolar a pagina.
+    const initRowMenus = () => {
+        const menus = document.querySelectorAll('.action-menu');
+        if (!menus.length) return;
+
+        const popoverOf = (menu) => menu.querySelector('.action-popover');
+        const place = (menu) => {
+            const popover = popoverOf(menu);
+            const trigger = menu.querySelector('summary');
+            if (!popover || !trigger) return;
+            const rect = trigger.getBoundingClientRect();
+            popover.classList.add('is-floating');
+            popover.style.visibility = 'hidden';
+            const width = popover.offsetWidth;
+            const height = popover.offsetHeight;
+            const margin = 8;
+            let left = Math.min(Math.max(margin, rect.right - width), window.innerWidth - width - margin);
+            let top = rect.bottom + 6;
+            if (top + height > window.innerHeight - margin) {
+                top = Math.max(margin, rect.top - height - 6);
+            }
+            popover.style.left = `${left}px`;
+            popover.style.top = `${top}px`;
+            popover.style.visibility = '';
+        };
+        const reset = (menu) => {
+            const popover = popoverOf(menu);
+            if (!popover) return;
+            popover.classList.remove('is-floating');
+            popover.style.left = '';
+            popover.style.top = '';
+        };
+
+        menus.forEach((menu) => {
+            menu.addEventListener('toggle', () => {
+                if (menu.open) {
+                    menus.forEach((other) => { if (other !== menu) other.removeAttribute('open'); });
+                    place(menu);
+                } else {
+                    reset(menu);
+                }
+            });
+        });
+        window.addEventListener('resize', () => menus.forEach((menu) => { if (menu.open) place(menu); }));
+        // Reposiciona durante a rolagem (inclusive a suave e a inércia do toque)
+        // e fecha apenas quando o botão sai da tela.
+        let frame = 0;
+        document.addEventListener('scroll', () => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => {
+                menus.forEach((menu) => {
+                    if (!menu.open) return;
+                    const rect = menu.getBoundingClientRect();
+                    if (rect.bottom < 0 || rect.top > window.innerHeight) {
+                        menu.removeAttribute('open');
+                        return;
+                    }
+                    place(menu);
+                });
+            });
+        }, true);
+    };
+
     /* ---------- formularios ---------- */
     const initForms = () => {
         document.querySelectorAll('[data-dismiss]').forEach((button) => {
@@ -515,6 +581,7 @@
         initLogin();
         initRegister();
         initModalityMenu();
+        initRowMenus();
 
         const charts = document.querySelectorAll('[data-chart="evolution"]');
         const donuts = document.querySelectorAll('[data-chart="donut"]');

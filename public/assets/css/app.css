@@ -1495,3 +1495,29 @@ body.auth-body {
     .filter-card select, .filter-card input, .filter-card .date-field, .filter-card .button { flex: 1 1 100%; width: 100%; }
     .filter-card .date-field input { width: 100%; }
 }
+.action-item { display: block; padding: 8px 9px; border-radius: 7px; color: var(--text); font-size: 11.5px; font-weight: 600; }
+.action-item:hover { background: var(--surface-2); color: #fff; }
+.action-popover.is-floating {
+    position: fixed; top: auto; right: auto; z-index: 60;
+    max-height: min(320px, 70vh); overflow-y: auto;
+}
+@media (min-width: 681px) { .transactions-panel .data-table { min-width: 900px; } }
+.due-cell strong { display: block; font-size: 11.5px; font-weight: 650; color: var(--text); white-space: nowrap; }
+.due-cell small { display: block; font-size: 9.5px; color: var(--muted); white-space: nowrap; }
+.due-cell.is-late strong, .due-cell.is-late small { color: var(--negative); }
+.due-cell.is-today strong { color: var(--warning); }
+.due-cell.is-soon small { color: var(--warning); }
+.pay-form { display: inline; }
+.pay-button {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 5px 9px; border: 1px solid var(--positive-line); border-radius: 999px;
+    background: var(--positive-soft); color: #8fe08a; font-size: 10.5px; font-weight: 750;
+    transition: background .16s ease, color .16s ease;
+}
+.pay-button:hover { background: rgba(67, 193, 58, .26); color: #fff; }
+.pay-button svg { flex: 0 0 auto; }
+.paid-flag {
+    display: inline-grid; place-items: center; width: 22px; height: 22px;
+    border-radius: 50%; background: var(--positive-soft); color: #8fe08a;
+    font-size: 11px; font-weight: 800; vertical-align: middle;
+}

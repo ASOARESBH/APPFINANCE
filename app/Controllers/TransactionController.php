@@ -138,7 +138,22 @@ class TransactionController extends Controller
             AuditLogger::log('status', 'transaction', $id, ['status' => $_POST['status'] ?? null]);
             $this->flash('success', 'Status atualizado.');
         } catch (Throwable $e) { $this->flash('error', $e instanceof \InvalidArgumentException ? $e->getMessage() : 'Não foi possível atualizar o status.'); }
-        $this->redirect('/lancamentos');
+        $this->redirect($this->listReturnUrl());
+    }
+
+    /**
+     * Depois de dar baixa, volta para a mesma listagem (filtros e pagina).
+     * Aceita apenas caminhos internos de /lancamentos, para nao virar
+     * redirecionamento aberto.
+     */
+    private function listReturnUrl(): string
+    {
+        $to = trim((string) ($_POST['return_to'] ?? ''));
+        $permitido = $to === '/lancamentos' || str_starts_with($to, '/lancamentos?');
+        if (!$permitido || str_contains($to, '//') || str_contains($to, '\\') || str_contains($to, "\n")) {
+            return '/lancamentos';
+        }
+        return $to;
     }
 
     public function transferForm(): void
