@@ -2,12 +2,23 @@
 $editing = !empty($account);
 $value = static fn(string $key, mixed $default = '') => htmlspecialchars((string) ($account->$key ?? $default));
 $codigoAtual = trim((string) ($account->bank_code ?? ''));
+$parentOptions  = $parentOptions ?? [];
+$parentSelected = $parentSelected ?? null;
+$parentAccount  = $parentAccount ?? null;
+$typeSelected   = $typeSelected ?? null;
+$suggestedName  = $suggestedName ?? '';
+$childrenCount  = (int) ($childrenCount ?? 0);
+$bancoValor     = (string) ($account->bank_name ?? $parentAccount->bank_name ?? '');
+$codigoValor    = (string) ($account->bank_code ?? $parentAccount->bank_code ?? '');
 ?>
 <section class="form-intro">
     <a class="back-link" href="/contas">‹ Voltar para contas</a>
     <span class="eyebrow">Organização financeira</span>
     <h2 class="page-heading"><?= $editing ? 'Editar conta' : 'Nova conta' ?></h2>
     <p class="page-subtitle">Cadastre onde o seu dinheiro fica guardado.</p>
+    <?php if (!$editing && $parentAccount): ?>
+        <p class="form-note">Nova modalidade de <strong><?= htmlspecialchars($parentAccount->name) ?></strong>. O banco foi preenchido automaticamente — informe o tipo e o saldo.</p>
+    <?php endif; ?>
 </section>
 
 <form method="post" action="<?= $editing ? '/contas/' . (int) $account->id . '/atualizar' : '/contas' ?>" class="form-card">
@@ -16,7 +27,7 @@ $codigoAtual = trim((string) ($account->bank_code ?? ''));
     <div class="form-grid">
         <label class="field field-wide">
             <span>Nome da conta</span>
-            <input type="text" name="name" value="<?= $value('name') ?>" placeholder="Ex.: Conta principal" required maxlength="120" autofocus>
+            <input type="text" name="name" value="<?= $value('name', $suggestedName) ?>" placeholder="Ex.: Conta principal" required maxlength="120" autofocus>
         </label>
 
         <div class="field bank-field">
@@ -28,7 +39,7 @@ $codigoAtual = trim((string) ($account->bank_code ?? ''));
                 <input type="text"
                        id="bank-search"
                        name="bank_name"
-                       value="<?= $value('bank_name') ?>"
+                       value="<?= htmlspecialchars($bancoValor) ?>"
                        placeholder="Digite o nome ou o código (ex.: 260, Nubank)"
                        maxlength="120"
                        autocomplete="off"
@@ -39,7 +50,7 @@ $codigoAtual = trim((string) ($account->bank_code ?? ''));
                        aria-controls="bank-list"
                        aria-labelledby="bank-label"
                        data-bank-input>
-                <input type="hidden" name="bank_code" value="<?= $value('bank_code') ?>" data-bank-code>
+                <input type="hidden" name="bank_code" value="<?= htmlspecialchars($codigoValor) ?>" data-bank-code>
                 <ul class="bank-list" id="bank-list" role="listbox" aria-label="Bancos brasileiros" hidden data-bank-list></ul>
             </div>
             <small class="field-hint">Lista oficial do Banco Central (código COMPE): digite o nome ou o número — 001, 260, 341…</small>
@@ -49,9 +60,31 @@ $codigoAtual = trim((string) ($account->bank_code ?? ''));
             <span>Tipo de conta</span>
             <select name="account_type" required data-account-type>
                 <?php foreach (['checking' => 'Conta corrente', 'savings' => 'Conta poupança', 'investment' => 'Conta investimento', 'cash' => 'Carteira / dinheiro', 'other' => 'Outros'] as $key => $label): ?>
-                    <option value="<?= $key ?>" <?= ($account->account_type ?? 'checking') === $key ? 'selected' : '' ?>><?= $label ?></option>
+                    <option value="<?= $key ?>" <?= ($account->account_type ?? $typeSelected ?? 'checking') === $key ? 'selected' : '' ?>><?= $label ?></option>
                 <?php endforeach; ?>
             </select>
+        </label>
+
+        <label class="field field-wide">
+            <span>Faz parte de outra conta? <em>opcional</em></span>
+            <?php if ($childrenCount > 0): ?>
+                <input type="hidden" name="parent_id" value="<?= (int) ($account->parent_id ?? 0) ?>">
+                <input type="text" value="Conta principal — agrupa <?= $childrenCount ?> modalidade(s)" disabled>
+                <small class="field-note">Esta conta já agrupa modalidades e não pode ser vinculada a outra. Para desfazer, edite cada modalidade.</small>
+            <?php else: ?>
+                <select name="parent_id" data-parent-select>
+                    <option value="">Conta independente</option>
+                    <?php foreach ($parentOptions as $pai): ?>
+                        <option value="<?= (int) $pai->id ?>"
+                                data-bank="<?= htmlspecialchars((string) ($pai->bank_name ?? '')) ?>"
+                                data-code="<?= htmlspecialchars((string) ($pai->bank_code ?? '')) ?>"
+                            <?= (int) $parentSelected === (int) $pai->id ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($pai->name) ?><?= $pai->bank_name ? ' — ' . htmlspecialchars($pai->bank_name) : '' ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+                <small class="field-note">Use quando corrente, poupança e investimento são do mesmo banco. A modalidade herda o banco e aparece agrupada em Contas.</small>
+            <?php endif; ?>
         </label>
 
         <div class="field field-wide investment-account-fields" data-investment-fields <?= ($account->account_type ?? 'checking') === 'investment' ? '' : 'hidden' ?>>
@@ -136,5 +169,18 @@ $codigoAtual = trim((string) ($account->bank_code ?? ''));
     function atualizar() { bloco.hidden = select.value !== 'investment'; }
     select.addEventListener('change', atualizar);
     atualizar();
+})();
+
+(function () {
+    var select = document.querySelector('[data-parent-select]');
+    if (!select) return;
+    var banco = document.querySelector('[data-bank-input]');
+    var codigo = document.querySelector('[data-bank-code]');
+    select.addEventListener('change', function () {
+        var option = select.options[select.selectedIndex];
+        if (!option || !option.value) return;
+        if (banco && !banco.value.trim() && option.dataset.bank) banco.value = option.dataset.bank;
+        if (codigo && !codigo.value.trim() && option.dataset.code) codigo.value = option.dataset.code;
+    });
 })();
 </script>

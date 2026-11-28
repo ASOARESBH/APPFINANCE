@@ -23,7 +23,7 @@ $opcoes = [
             <select name="account_id" required>
                 <option value="">Selecione a conta</option>
                 <?php foreach ($accounts as $account): ?>
-                    <option value="<?= (int) $account->id ?>"><?= htmlspecialchars($account->name) ?></option>
+                    <option value="<?= (int) $account->id ?>"><?= htmlspecialchars($account->display_name ?? $account->name) ?></option>
                 <?php endforeach; ?>
             </select>
             <small class="field-note">Os lançamentos entram nesta conta e afetam o saldo.</small>

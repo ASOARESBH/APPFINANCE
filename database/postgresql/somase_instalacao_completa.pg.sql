@@ -1229,6 +1229,13 @@ ALTER TABLE "accounts" ADD COLUMN IF NOT EXISTS "investment_rate" numeric(12,6) 
 
 ALTER TABLE "accounts" ADD COLUMN IF NOT EXISTS "investment_rate_period" varchar(10) NOT NULL DEFAULT 'annual';
 
+-- ===== 0008_account_groups.sql =====
+ALTER TABLE "accounts" ADD COLUMN IF NOT EXISTS "parent_id" integer NULL;
+
+CREATE INDEX IF NOT EXISTS "idx_accounts_parent" ON "accounts" ("parent_id");
+
+ALTER TABLE "accounts" ADD CONSTRAINT "fk_accounts_parent" FOREIGN KEY ("parent_id") REFERENCES "accounts" ("id") ON DELETE SET NULL;
+
 -- ------------------------------------------------------------
 -- ajusta as sequences de identity apos cargas com id explicito
 -- ------------------------------------------------------------

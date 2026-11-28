@@ -81,7 +81,7 @@ $rotuloPeriodo = $padraoDebitos ? 'Débitos de ' . $mesAtual : ($periodoAtivo ? 
     </select>
     <select name="account_id">
         <option value="">Todas as contas</option>
-        <?php foreach ($accounts as $account): ?><option value="<?= (int) $account->id ?>" <?= ((int) ($filters['account_id'] ?? 0) === (int) $account->id) ? 'selected' : '' ?>><?= htmlspecialchars($account->name) ?></option><?php endforeach; ?>
+        <?php foreach ($accounts as $account): ?><option value="<?= (int) $account->id ?>" <?= ((int) ($filters['account_id'] ?? 0) === (int) $account->id) ? 'selected' : '' ?>><?= htmlspecialchars($account->display_name ?? $account->name) ?></option><?php endforeach; ?>
     </select>
     <select name="cost_center_id">
         <option value="">Todos os centros</option>

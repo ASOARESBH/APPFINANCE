@@ -69,6 +69,13 @@ class Schema
                 'accounts'     => ['investment_type_id', 'investment_rate', 'investment_rate_period'],
             ],
         ],
+        [
+            'file'  => '0008_account_groups.sql',
+            'label' => '0008 (modalidades da mesma conta)',
+            'columns' => [
+                'accounts' => ['parent_id'],
+            ],
+        ],
     ];
 
     /** Nome do arquivo da migration que criou a tabela (para a tela de erro). */

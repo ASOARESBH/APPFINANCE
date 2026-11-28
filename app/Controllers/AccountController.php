@@ -17,16 +17,38 @@ class AccountController extends Controller
 
     public function index(): void
     {
-        $contas = (new Account())->forUser($this->userId());
+        $model  = new Account();
+        $contas = $model->forUser($this->userId());
         Logger::debug('conta.listagem', ['user_id' => $this->userId(), 'total' => count($contas)]);
-        $this->view('accounts/index', ['title' => 'Contas', 'accounts' => $contas]);
+        $this->view('accounts/index', [
+            'title'    => 'Contas',
+            'accounts' => $contas,
+            'groups'   => $model->groupedForUser($this->userId()),
+        ]);
     }
 
     public function create(): void
     {
+        $model = new Account();
+        $paiId = (int) ($_GET['pai'] ?? 0);
+        $pai   = $paiId > 0 ? $model->findForUser($paiId, $this->userId()) : null;
+        $tipo  = (string) ($_GET['tipo'] ?? '');
+        $tipo  = in_array($tipo, ['checking', 'savings', 'investment', 'other'], true) ? $tipo : null;
+        $rotulos = ['checking' => 'CORRENTE', 'savings' => 'POUPANÇA', 'investment' => 'INVESTIMENTO', 'other' => 'OUTROS'];
+        $sugestao = null;
+        if ($pai && $tipo) {
+            $base = trim((string) ($pai->bank_name ?: $pai->name));
+            $sugestao = mb_strtoupper($base . ' ' . $rotulos[$tipo]);
+        }
         $this->view('accounts/form', [
             'title' => 'Nova conta', 'account' => null,
             'investmentTypes' => (new InvestmentType())->forUser($this->userId(), true),
+            'parentOptions'   => $model->primaryForUser($this->userId()),
+            'parentSelected'  => $pai && empty($pai->parent_id) ? (int) $pai->id : null,
+            'parentAccount'   => $pai,
+            'childrenCount'   => 0,
+            'typeSelected'    => $tipo,
+            'suggestedName'   => $sugestao,
         ]);
     }
 
@@ -41,9 +63,10 @@ class AccountController extends Controller
             AuditLogger::log('create', 'account', $id, ['account_type' => $data['account_type']]);
             $total = count((new Account())->forUser($this->userId()));
             Diagnostics::sucesso('conta.cadastro', $codigo, [
-                'user_id' => $this->userId(), 'account_id' => $id, 'contas_do_usuario' => $total,
+                'user_id' => $this->userId(), 'account_id' => $id,
+                'parent_id' => $data['parent_id'] ?? null, 'contas_do_usuario' => $total,
             ]);
-            $this->flash('success', 'Conta cadastrada.');
+            $this->flash('success', !empty($data['parent_id']) ? 'Modalidade vinculada à conta principal.' : 'Conta cadastrada.');
         } catch (Throwable $e) {
             Diagnostics::falha('conta.cadastro', $codigo, $e, [
                 'user_id' => $this->userId(), 'payload' => Diagnostics::payload($_POST),
@@ -55,11 +78,19 @@ class AccountController extends Controller
 
     public function edit(string $id): void
     {
-        $account = (new Account())->findForUser(FinanceInput::intId($id, 'Conta', true), $this->userId());
+        $model   = new Account();
+        $account = $model->findForUser(FinanceInput::intId($id, 'Conta', true), $this->userId());
         if (!$account) { $this->flash('error', 'Conta não encontrada.'); $this->redirect('/contas'); }
         $this->view('accounts/form', [
             'title' => 'Editar conta', 'account' => $account,
             'investmentTypes' => (new InvestmentType())->forUser($this->userId(), true),
+            'parentOptions'   => array_values(array_filter(
+                $model->primaryForUser($this->userId()),
+                static fn(object $conta): bool => (int) $conta->id !== (int) $account->id
+            )),
+            'parentSelected'  => (int) ($account->parent_id ?? 0) ?: null,
+            'parentAccount'   => !empty($account->parent_id) ? $model->findForUser((int) $account->parent_id, $this->userId()) : null,
+            'childrenCount'   => $model->countChildren((int) $account->id, $this->userId()),
         ]);
     }
 
@@ -68,7 +99,7 @@ class AccountController extends Controller
         $codigo = Diagnostics::inicio('conta.atualizacao', ['user_id' => $this->userId(), 'payload' => Diagnostics::payload($_POST)]);
         try {
             $id = FinanceInput::intId($id, 'Conta', true);
-            (new Account())->update($id, $this->userId(), $this->input($_POST, false));
+            (new Account())->update($id, $this->userId(), $this->input($_POST, false, $id));
             AuditLogger::log('update', 'account', $id);
             Diagnostics::sucesso('conta.atualizacao', $codigo, ['user_id' => $this->userId(), 'account_id' => $id]);
             $this->flash('success', 'Conta atualizada.');
@@ -89,6 +120,7 @@ class AccountController extends Controller
                 'name' => $account->name, 'bank_name' => $account->bank_name, 'account_type' => $account->account_type,
                 'agency' => $account->agency, 'account_number' => $account->account_number,
                 'bank_code' => $account->bank_code ?? null,
+                'parent_id' => $account->parent_id ?? null,
                 'investment_type_id' => $account->investment_type_id ?? null,
                 'investment_rate' => $account->investment_rate ?? null,
                 'investment_rate_period' => $account->investment_rate_period ?? 'annual',
@@ -104,14 +136,25 @@ class AccountController extends Controller
     {
         try {
             $id = FinanceInput::intId($id, 'Conta', true);
+            $model = new Account();
+            $filhas = $model->countChildren($id, $this->userId());
+            if ($filhas > 0) {
+                throw new \InvalidArgumentException(
+                    'Esta conta agrupa ' . $filhas . ' modalidade(s). Remova ou desvincule as modalidades antes de excluir a conta principal.'
+                );
+            }
             if (!(new Account())->delete($id, $this->userId())) throw new \RuntimeException();
             AuditLogger::log('delete', 'account', $id);
             $this->flash('success', 'Conta removida.');
-        } catch (Throwable $e) { $this->flash('error', 'A conta pode estar vinculada a lançamentos ou não existe.'); }
+        } catch (Throwable $e) {
+            $this->flash('error', $e instanceof \InvalidArgumentException
+                ? $e->getMessage()
+                : 'A conta pode estar vinculada a lançamentos ou não existe.');
+        }
         $this->redirect('/contas');
     }
 
-    private function input(array $input, bool $withInitial): array
+    private function input(array $input, bool $withInitial, ?int $currentId = null): array
     {
         $data = [
             'name' => FinanceInput::text($input['name'] ?? null, 'Nome da conta', 120),
@@ -122,10 +165,26 @@ class AccountController extends Controller
             'account_number' => FinanceInput::text($input['account_number'] ?? null, 'Número da conta', 80, false),
             'status' => FinanceInput::enum($input['status'] ?? 'active', 'Status', ['active','inactive'], 'active'),
             'notes' => FinanceInput::text($input['notes'] ?? null, 'Observações', 2000, false),
+            'parent_id' => $this->parentId($input['parent_id'] ?? null, $currentId),
             'investment_type_id' => null,
             'investment_rate' => null,
             'investment_rate_period' => 'annual',
         ];
+
+        // Modalidade herda o banco da conta principal quando o campo vem vazio,
+        // para o cartao e os relatorios nao ficarem sem instituicao.
+        if ($data['parent_id'] !== null) {
+            $pai = (new Account())->findForUser($data['parent_id'], $this->userId());
+            if ($pai) {
+                if ($data['bank_name'] === null || $data['bank_name'] === '') {
+                    $data['bank_name'] = $pai->bank_name;
+                }
+                if (($data['bank_code'] === null || $data['bank_code'] === '') && !empty($pai->bank_code)) {
+                    $data['bank_code'] = $pai->bank_code;
+                }
+            }
+        }
+
         if ($data['account_type'] === 'investment') {
             $tipoId = FinanceInput::intId($input['investment_type_id'] ?? null, 'Tipo de investimento');
             if ($tipoId) {
@@ -142,6 +201,38 @@ class AccountController extends Controller
             $data['initial_date'] = FinanceInput::date($input['initial_date'] ?? date('Y-m-d'), 'Data do saldo inicial', true);
         }
         return $data;
+    }
+
+    /**
+     * Valida o vinculo de modalidade:
+     * - a conta principal precisa existir e ser do mesmo usuario;
+     * - o pai nao pode ser uma modalidade (apenas um nivel);
+     * - uma conta que ja tem modalidades nao pode virar modalidade;
+     * - ninguem pode ser modalidade de si mesma.
+     */
+    private function parentId(mixed $value, ?int $currentId): ?int
+    {
+        $id = (int) ($value ?? 0);
+        if ($id <= 0) {
+            return null;
+        }
+        if ($currentId !== null && $id === $currentId) {
+            throw new \InvalidArgumentException('Uma conta não pode ser modalidade dela mesma.');
+        }
+
+        $model = new Account();
+        $pai = $model->findForUser($id, $this->userId());
+        if (!$pai) {
+            throw new \InvalidArgumentException('Conta principal inválida.');
+        }
+        if (!empty($pai->parent_id)) {
+            throw new \InvalidArgumentException('Escolha uma conta principal: esta já é modalidade de outra conta.');
+        }
+        if ($currentId !== null && $model->countChildren($currentId, $this->userId()) > 0) {
+            throw new \InvalidArgumentException('Esta conta tem modalidades vinculadas e não pode virar modalidade de outra.');
+        }
+
+        return $id;
     }
 
     private function nullableDecimal(mixed $value): ?float

@@ -905,6 +905,29 @@ SET @sql := IF(@has = 0,
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- ============================================================
+-- 0008_account_groups.sql — incluída integralmente (idempotente)
+-- ============================================================
+SET @has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'accounts' AND COLUMN_NAME = 'parent_id');
+SET @sql := IF(@has = 0,
+    'ALTER TABLE `accounts` ADD COLUMN `parent_id` INT UNSIGNED NULL AFTER `user_id`',
+    'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @has := (SELECT COUNT(*) FROM information_schema.STATISTICS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'accounts' AND INDEX_NAME = 'idx_accounts_parent');
+SET @sql := IF(@has = 0,
+    'ALTER TABLE `accounts` ADD INDEX `idx_accounts_parent` (`parent_id`)',
+    'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @has := (SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+             WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'accounts'
+               AND CONSTRAINT_NAME = 'fk_accounts_parent' AND CONSTRAINT_TYPE = 'FOREIGN KEY');
+SET @sql := IF(@has = 0,
+    'ALTER TABLE `accounts` ADD CONSTRAINT `fk_accounts_parent` FOREIGN KEY (`parent_id`) REFERENCES `accounts` (`id`) ON DELETE SET NULL',
+    'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- ============================================================
 -- VERIFICACAO FINAL — esperado: 1 em cada coluna abaixo
 -- ============================================================
 SELECT

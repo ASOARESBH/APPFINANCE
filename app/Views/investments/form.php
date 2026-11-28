@@ -19,7 +19,7 @@ $tipoAtual = (int) ($investment->investment_type_id ?? 0);
             <select name="account_id" required>
                 <option value="">Selecione</option>
                 <?php foreach ($accounts as $account): ?>
-                    <option value="<?= (int) $account->id ?>" <?= ((int) ($investment->account_id ?? 0) === (int) $account->id) ? 'selected' : '' ?>><?= htmlspecialchars($account->name) ?> · R$ <?= number_format((float) $account->current_balance, 2, ',', '.') ?></option>
+                    <option value="<?= (int) $account->id ?>" <?= ((int) ($investment->account_id ?? 0) === (int) $account->id) ? 'selected' : '' ?>><?= htmlspecialchars($account->display_name ?? $account->name) ?> · R$ <?= number_format((float) $account->current_balance, 2, ',', '.') ?></option>
                 <?php endforeach; ?>
             </select>
         </label>

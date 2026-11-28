@@ -41,7 +41,7 @@ CREATE TABLE `account_movements` (
   KEY `idx_account_movements_transfer` (`transfer_id`),
   CONSTRAINT `fk_account_movements_account` FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_account_movements_transaction` FOREIGN KEY (`transaction_id`) REFERENCES `transactions` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=73 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=104 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 LOCK TABLES `account_movements` WRITE;
@@ -61,6 +61,7 @@ DROP TABLE IF EXISTS `accounts`;
 CREATE TABLE `accounts` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `user_id` int(10) unsigned NOT NULL,
+  `parent_id` int(10) unsigned DEFAULT NULL,
   `name` varchar(120) NOT NULL,
   `bank_name` varchar(120) DEFAULT NULL,
   `bank_code` char(3) DEFAULT NULL,
@@ -81,17 +82,22 @@ CREATE TABLE `accounts` (
   KEY `idx_accounts_user` (`user_id`),
   KEY `idx_accounts_status` (`status`),
   KEY `idx_accounts_bank` (`bank_code`),
+  KEY `idx_accounts_parent` (`parent_id`),
+  CONSTRAINT `fk_accounts_parent` FOREIGN KEY (`parent_id`) REFERENCES `accounts` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_accounts_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=30 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=59 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 LOCK TABLES `accounts` WRITE;
 /*!40000 ALTER TABLE `accounts` DISABLE KEYS */;
 INSERT INTO `accounts` VALUES
-(1,1,'Conta Corrente','Banco do Brasil',NULL,'checking',NULL,NULL,'annual','1234','56789-0',4200.00,45117.75,'2026-04-01','active','SOMASE demo','2026-11-27 16:31:16','2026-11-28 11:27:07'),
-(2,1,'Reserva de emergencia','Nubank',NULL,'savings',NULL,NULL,'annual',NULL,'0001',12000.00,12000.00,'2026-04-01','active','SOMASE demo','2026-11-27 16:31:16','2026-11-27 16:31:16'),
-(18,2,'Conta Teste Import','Banco do Brasil',NULL,'checking',NULL,NULL,'annual',NULL,NULL,1000.00,2283.21,'2026-11-28','active',NULL,'2026-11-28 00:46:40','2026-11-28 00:48:37'),
-(23,1,'Conta Investimento Teste',NULL,NULL,'investment',15,110.000000,'annual',NULL,NULL,0.00,0.00,'2026-11-28','active',NULL,'2026-11-28 11:27:20','2026-11-28 11:27:20');
+(1,1,NULL,'Conta Corrente','Banco do Brasil',NULL,'checking',NULL,NULL,'annual','1234','56789-0',4200.00,45117.75,'2026-04-01','active','SOMASE demo','2026-11-27 16:31:16','2026-11-28 11:27:07'),
+(2,1,NULL,'Reserva de emergencia','Nubank',NULL,'savings',NULL,NULL,'annual',NULL,'0001',12000.00,12000.00,'2026-04-01','active','SOMASE demo','2026-11-27 16:31:16','2026-11-27 16:31:16'),
+(18,2,NULL,'Conta Teste Import','Banco do Brasil',NULL,'checking',NULL,NULL,'annual',NULL,NULL,1000.00,2283.21,'2026-11-28','active',NULL,'2026-11-28 00:46:40','2026-11-28 00:48:37'),
+(23,1,NULL,'Conta Investimento Teste',NULL,NULL,'investment',15,NULL,'annual',NULL,NULL,0.00,0.00,'2026-11-28','active',NULL,'2026-11-28 11:27:20','2026-11-28 11:27:20'),
+(34,2,NULL,'CONTA TESTE LOG','Banco do Brasil','001','checking',NULL,NULL,'annual','1234','56789-0',1500.00,1400.10,'2026-11-28','active','teste','2026-11-28 16:15:43','2026-11-28 16:20:10'),
+(57,2,NULL,'BANCO TESTE','Banco Teste','999','checking',NULL,NULL,'annual',NULL,NULL,1000.00,1000.00,'2026-11-28','active',NULL,'2026-11-28 19:04:58','2026-11-28 19:04:58'),
+(58,2,57,'BANCO TESTE POUPANCA','Banco Teste','999','savings',NULL,NULL,'annual',NULL,NULL,2500.00,2500.00,'2026-11-28','active',NULL,'2026-11-28 19:04:58','2026-11-28 19:04:58');
 /*!40000 ALTER TABLE `accounts` ENABLE KEYS */;
 UNLOCK TABLES;
 DROP TABLE IF EXISTS `audit_logs`;
@@ -112,7 +118,7 @@ CREATE TABLE `audit_logs` (
   KEY `idx_tenant` (`tenant_id`),
   KEY `idx_user` (`user_id`),
   KEY `idx_action` (`action`)
-) ENGINE=InnoDB AUTO_INCREMENT=81 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=106 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 LOCK TABLES `audit_logs` WRITE;
@@ -197,7 +203,32 @@ INSERT INTO `audit_logs` VALUES
 (77,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','curl/8.5.0','2026-11-28 11:33:13'),
 (78,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','curl/8.5.0','2026-11-28 15:34:57'),
 (79,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 15:38:12'),
-(80,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 15:40:00');
+(80,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 15:40:00'),
+(81,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','curl/8.5.0','2026-11-28 16:15:28'),
+(82,NULL,2,'create','account',34,'{\"account_type\":\"checking\"}','127.0.0.1','curl/8.5.0','2026-11-28 16:15:43'),
+(83,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','curl/8.5.0','2026-11-28 16:17:46'),
+(84,NULL,2,'create','account',38,'{\"account_type\":\"checking\"}','127.0.0.1','curl/8.5.0','2026-11-28 16:20:00'),
+(85,NULL,2,'create','cost_center',9,'{\"kind\":\"property\"}','127.0.0.1','curl/8.5.0','2026-11-28 16:20:06'),
+(86,NULL,2,'create','transaction',244,'{\"type\":\"expense\"}','127.0.0.1','curl/8.5.0','2026-11-28 16:20:10'),
+(87,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 16:20:18'),
+(88,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 16:20:23'),
+(89,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 16:20:46'),
+(90,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 16:20:52'),
+(91,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 16:21:30'),
+(92,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 16:21:36'),
+(93,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 16:22:07'),
+(94,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 16:22:13'),
+(95,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 16:25:07'),
+(96,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 16:25:28'),
+(97,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','curl/8.5.0','2026-11-28 16:33:44'),
+(98,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','curl/8.5.0','2026-11-28 19:04:58'),
+(99,NULL,2,'create','account',57,'{\"account_type\":\"checking\"}','127.0.0.1','curl/8.5.0','2026-11-28 19:04:58'),
+(100,NULL,2,'create','account',58,'{\"account_type\":\"savings\"}','127.0.0.1','curl/8.5.0','2026-11-28 19:04:58'),
+(101,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 19:05:15'),
+(102,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 19:05:45'),
+(103,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 19:06:08'),
+(104,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 19:06:13'),
+(105,NULL,2,'login','user',2,'{\"provider\":\"local\"}','127.0.0.1','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36','2026-11-28 19:06:44');
 /*!40000 ALTER TABLE `audit_logs` ENABLE KEYS */;
 UNLOCK TABLES;
 DROP TABLE IF EXISTS `auth_attempts`;
@@ -213,7 +244,7 @@ CREATE TABLE `auth_attempts` (
   PRIMARY KEY (`id`),
   KEY `idx_attempts_lookup` (`action`,`ip`,`email`,`created_at`),
   KEY `idx_attempts_created` (`created_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=71 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=92 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 LOCK TABLES `auth_attempts` WRITE;
@@ -288,7 +319,28 @@ INSERT INTO `auth_attempts` VALUES
 (67,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 11:33:13'),
 (68,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 15:34:57'),
 (69,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 15:38:12'),
-(70,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 15:40:00');
+(70,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 15:40:00'),
+(71,'127.0.0.1','maria.teste@example.com','login',0,'2026-11-28 16:14:42'),
+(72,'127.0.0.1','maria.teste@example.com','login',0,'2026-11-28 16:15:22'),
+(73,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 16:15:28'),
+(74,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 16:17:46'),
+(75,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 16:20:18'),
+(76,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 16:20:23'),
+(77,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 16:20:46'),
+(78,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 16:20:52'),
+(79,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 16:21:30'),
+(80,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 16:21:36'),
+(81,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 16:22:07'),
+(82,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 16:22:13'),
+(83,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 16:25:07'),
+(84,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 16:25:28'),
+(85,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 16:33:44'),
+(86,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 19:04:58'),
+(87,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 19:05:15'),
+(88,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 19:05:45'),
+(89,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 19:06:08'),
+(90,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 19:06:13'),
+(91,'127.0.0.1','admin@somase.com','login',1,'2026-11-28 19:06:44');
 /*!40000 ALTER TABLE `auth_attempts` ENABLE KEYS */;
 UNLOCK TABLES;
 DROP TABLE IF EXISTS `banks`;
@@ -311,7 +363,7 @@ CREATE TABLE `banks` (
   KEY `idx_banks_name` (`name`),
   KEY `idx_banks_full` (`full_name`),
   KEY `idx_banks_aliases` (`aliases`)
-) ENGINE=InnoDB AUTO_INCREMENT=1397 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Bancos brasileiros com codigo COMPE para autocomplete';
+) ENGINE=InnoDB AUTO_INCREMENT=1861 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Bancos brasileiros com codigo COMPE para autocomplete';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 LOCK TABLES `banks` WRITE;
@@ -896,7 +948,7 @@ CREATE TABLE `cost_centers` (
   KEY `idx_cost_centers_user` (`user_id`,`status`),
   KEY `idx_cost_centers_kind` (`user_id`,`kind`),
   CONSTRAINT `fk_cost_centers_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 LOCK TABLES `cost_centers` WRITE;
@@ -926,7 +978,7 @@ CREATE TABLE `investment_movements` (
   PRIMARY KEY (`id`),
   KEY `idx_investment_movements` (`investment_id`,`movement_date`),
   CONSTRAINT `fk_investment_movements_investment` FOREIGN KEY (`investment_id`) REFERENCES `investments` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=24 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=34 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 LOCK TABLES `investment_movements` WRITE;
@@ -953,7 +1005,7 @@ CREATE TABLE `investment_returns` (
   UNIQUE KEY `uq_investment_return_period` (`investment_id`,`reference_month`,`reference_year`),
   KEY `idx_investment_returns_period` (`reference_year`,`reference_month`),
   CONSTRAINT `fk_investment_returns_investment` FOREIGN KEY (`investment_id`) REFERENCES `investments` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=20 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=25 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 LOCK TABLES `investment_returns` WRITE;
@@ -1039,7 +1091,7 @@ CREATE TABLE `investments` (
   KEY `idx_investments_type` (`user_id`,`investment_type_id`),
   CONSTRAINT `fk_investments_account` FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`),
   CONSTRAINT `fk_investments_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=15 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=20 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 LOCK TABLES `investments` WRITE;
@@ -1139,7 +1191,7 @@ CREATE TABLE `recurring_transactions` (
   CONSTRAINT `fk_recurring_category` FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_recurring_cost_center` FOREIGN KEY (`cost_center_id`) REFERENCES `cost_centers` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_recurring_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=12 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=17 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 LOCK TABLES `recurring_transactions` WRITE;
@@ -1253,7 +1305,7 @@ CREATE TABLE `transactions` (
   CONSTRAINT `fk_transactions_cost_center` FOREIGN KEY (`cost_center_id`) REFERENCES `cost_centers` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_transactions_recurrence` FOREIGN KEY (`recurrence_id`) REFERENCES `recurring_transactions` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_transactions_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=228 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=269 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 LOCK TABLES `transactions` WRITE;
@@ -1448,7 +1500,7 @@ LOCK TABLES `users` WRITE;
 /*!40000 ALTER TABLE `users` DISABLE KEYS */;
 INSERT INTO `users` VALUES
 (1,'Administrador','admin@example.com','$2b$10$vWAdPPDyhPW0u/UeSpdf1eLsXidEiwemycK/I9x7I1DcVjCLSTJii',1,'active',NULL,'local',NULL,NULL,NULL,NULL,'2026-11-28 11:32:01','2026-11-27 16:31:16','2026-11-28 11:32:01'),
-(2,'Administrador SOMASE','admin@somase.com','$2y$10$CLh5deExaEM80yzUleFVs.HBUfoLoeXRKr3TU4ACciq6a92wFoj/C',1,'active','1985-03-12','local',NULL,'2026-11-27 19:36:04','2026-11-27 19:47:49',NULL,'2026-11-28 15:40:00','2026-11-27 19:36:04','2026-11-28 15:40:00'),
+(2,'Administrador SOMASE','admin@somase.com','$2y$10$CLh5deExaEM80yzUleFVs.HBUfoLoeXRKr3TU4ACciq6a92wFoj/C',1,'active','1985-03-12','local',NULL,'2026-11-27 19:36:04','2026-11-27 19:47:49',NULL,'2026-11-28 19:06:44','2026-11-27 19:36:04','2026-11-28 19:06:44'),
 (3,'Maria Oliveira Souza','maria.teste@example.com','$2y$10$XfOy0Vu5/hp6noKYQRtnJ.A/o21Jl4j8XRsOoYlIgrjgnTZW5Wy4S',3,'active','1992-07-15','local',NULL,NULL,'2026-11-27 19:45:29','127.0.0.1','2026-11-27 19:45:50','2026-11-27 19:45:29','2026-11-27 19:46:16'),
 (4,'Lucas Ferreira','lucas.oauth@example.com','$2y$10$UU7wwHE6Lk7YpQuTmk2nLeIv/Srqc.1G/G34.KIzinlCmBYRq7uWS',3,'active','1995-04-02','google',NULL,'2026-11-27 19:46:59','2026-11-27 19:53:45',NULL,'2026-11-27 19:55:14','2026-11-27 19:46:59','2026-11-27 19:55:14');
 /*!40000 ALTER TABLE `users` ENABLE KEYS */;

@@ -122,6 +122,12 @@ Se o teste acusar `Unknown column 'investment_rate'` (ou outra coluna da
 migration 0007), o banco está desatualizado: rode `/_atualizar.php` ou
 importe `database/sql/somase_mysql_unico.sql`.
 
+A migration **0008** (`0008_account_groups.sql`) adiciona `accounts.parent_id` e a
+chave `fk_accounts_parent`: é o que permite agrupar corrente, poupança e investimento
+dentro da mesma conta. Ela entra no `/_atualizar.php`, no `somase_atualizar_banco.sql`
+e no `somase_mysql_unico.sql`; sem ela, o campo "Faz parte de outra conta?" não aparece
+e o vínculo não é gravado.
+
 Se o teste acusar `Integrity constraint violation: 1452 ... fk_accounts_user`,
 a estrutura está certa mas a sessão é de um banco anterior: o `user_id` do
 cookie não existe mais em `users`. Peça ao usuário para sair e entrar
@@ -223,11 +229,11 @@ Vá em `https://seu-dominio.com.br/login`.
 6. Se o sistema mostrar 503 "Banco de dados precisa ser atualizado", a 0007 ainda não foi importada — importe e recarregue. Nada é perdido: a migration só adiciona colunas/tabelas e semeia catálogos.
 ## Se a tela mostrar 503 "Banco de dados inconsistente"
 1. Isso significa que o código novo está no ar e falta uma migration (ex.: `payment_methods` da 0007). Nenhum dado foi apagado por isso.
-2. Abra `/_atualizar.php` logado como administrador e clique em **Aplicar migrations pendentes**. Ele detecta 0004, 0005, 0006 e 0007 e executa só o que falta.
+2. Abra `/_atualizar.php` logado como administrador e clique em **Aplicar migrations pendentes**. Ele detecta 0004 a 0008 e executa só o que falta.
 3. Confira a seção **Seus dados**. Se contas e lançamentos estiverem zerados, o banco foi recriado (uso indevido de `somase_instalacao_completa.sql`): restaure o backup do cPanel antes de continuar.
 4. Enquanto a migration não for aplicada, o sistema segue no ar com o aviso "Banco desatualizado" no topo e as formas de pagamento antigas.
 ## Arquivo único do MySQL (recomendado)
-`database/sql/somase_mysql_unico.sql` serve para banco novo **e** para banco com dados. Ele não tem `DROP`, `TRUNCATE` nem `DELETE`: cria as tabelas que faltarem, aplica as migrations 0004 a 0007, carrega perfis, permissões, bancos, categorias e centros padrão, e só cria o `admin@example.com` se ele ainda não existir. Pode ser importado quantas vezes quiser.
+`database/sql/somase_mysql_unico.sql` serve para banco novo **e** para banco com dados. Ele não tem `DROP`, `TRUNCATE` nem `DELETE`: cria as tabelas que faltarem, aplica as migrations 0004 a 0008, carrega perfis, permissões, bancos, categorias e centros padrão, e só cria o `admin@example.com` se ele ainda não existir. Pode ser importado quantas vezes quiser.
 1. No phpMyAdmin, selecione o banco `inlaud99_appfinance`.
 2. Aba **Importar** → escolha `somase_mysql_unico.sql` → **Executar**.
 3. Confira o resultado das consultas finais: 23 tabelas, 9 formas de pagamento, 14 tipos de investimento e a contagem dos seus lançamentos.

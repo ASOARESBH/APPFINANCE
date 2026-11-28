@@ -4,7 +4,7 @@
  *
  * Mostra o estado do ambiente (PHP, .env, banco, schema, permissões de
  * escrita, volume de dados e últimos erros do log) e aplica TODAS as
- * migrations pendentes em `database/migrations/` (0004, 0005, 0006, 0007...).
+ * migrations pendentes em `database/migrations/` (0004 a 0008...).
  *
  * Acesso: logado como administrador OU com a chave do .env:
  *   https://seu-dominio.com/_atualizar.php   (formulário pede APP_SECRET)
@@ -126,6 +126,10 @@ const MIGRACOES = [
             'investments'  => ['investment_type_id', 'benchmark_rate', 'rate_period'],
             'accounts'     => ['investment_type_id', 'investment_rate', 'investment_rate_period'],
         ],
+    ],
+    '0008_account_groups.sql' => [
+        'label'   => '0008 — modalidades da mesma conta',
+        'columns' => ['accounts' => ['parent_id']],
     ],
 ];
 
@@ -384,7 +388,7 @@ foreach ($arquivosLog as $logPath) {
 <div class="wrap">
     <img class="brand" src="/assets/brand/somase-logo-horizontal-light.png" alt="SOMASE">
     <h1>Diagnóstico do servidor</h1>
-    <p class="lead">Verifica o ambiente, o banco e aplica todas as migrations pendentes (0004 a 0007).</p>
+    <p class="lead">Verifica o ambiente, o banco e aplica todas as migrations pendentes (0004 a 0008).</p>
 
     <?php if ($erro !== ''): ?>
         <div class="msg err"><?= htmlspecialchars($erro) ?></div>
@@ -505,7 +509,7 @@ foreach ($arquivosLog as $logPath) {
                         <strong>Atenção:</strong> não há contas nem lançamentos neste banco. Se você tinha dados e importou
                         <code>database/sql/somase_instalacao_completa.sql</code>, esse arquivo <strong>apaga as tabelas</strong> antes de criar.
                         Restaure o backup mais recente pelo cPanel (Arquivos → Backup) e use, para atualizar,
-                        <code>database/migrations/0007_cep_payments_investments.sql</code> ou <code>somase_atualizar_banco.sql</code>.
+                        <code>database/migrations/0008_account_groups.sql</code> ou <code>somase_atualizar_banco.sql</code>.
                     </div>
                 <?php else: ?>
                     <p class="foot" style="margin-bottom:0">Para atualizar um banco com dados, use sempre as migrations (ou <code>somase_atualizar_banco.sql</code>), nunca o arquivo de instalação completa.</p>

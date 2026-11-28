@@ -34,13 +34,14 @@ HEADER_INSTALL = """-- =========================================================
 -- INSTALACAO COMPLETA DO BANCO (MySQL 5.7+ / MySQL 8 / MariaDB 10.3+)
 -- Gerado a partir do banco de desenvolvimento ja com as migrations
 -- 0004 (cadastro, OAuth, painel), 0005 (bancos), 0006 (documentos e
--- imoveis) e 0007 (CEP, formas de pagamento e investimentos).
+-- imoveis), 0007 (CEP, formas de pagamento e investimentos) e
+-- 0008 (modalidades da mesma conta: corrente, poupanca e investimento).
 --
 -- ####################################################################
 -- ##  CUIDADO: ESTE ARQUIVO APAGA TODAS AS TABELAS DO BANCO.         ##
 -- ##  Use SOMENTE em banco novo/vazio.                              ##
 -- ##  Para atualizar um banco que ja tem dados (producao), importe   ##
--- ##  database/migrations/0007_cep_payments_investments.sql ou       ##
+-- ##  database/migrations/ (a migration pendente) ou                ##
 -- ##  somase_atualizar_banco.sql. NUNCA este arquivo.                ##
 -- ####################################################################
 --
@@ -329,7 +330,7 @@ for f in sorted(OUT.glob("*.sql")):
 
 # ---------------------------------------------------------------- arquivo unico
 # Serve para banco novo E para banco que ja tem dados: cria apenas o que falta,
-# aplica 0004..0007 e carrega os catalogos, sem DROP/TRUNCATE.
+# aplica 0004..0008 e carrega os catalogos, sem DROP/TRUNCATE.
 def consultar(sql: str) -> list[list[str]]:
     saida = run(MY + ["-N", "-B", "-e", sql, DB]).stdout
     return [linha.split("\t") for linha in saida.splitlines() if linha.strip()]
@@ -389,7 +390,7 @@ HEADER_UNICO = """-- ===========================================================
 --
 -- O QUE ELE FAZ, NESTA ORDEM
 --   1. cria as tabelas que faltarem (CREATE TABLE IF NOT EXISTS);
---   2. aplica as migrations 0004, 0005, 0006 e 0007 (colunas, indices,
+--   2. aplica as migrations 0004 a 0008 (colunas, indices,
 --      payment_methods, investment_types e campos de investimento);
 --   3. carrega perfis, permissoes, bancos, categorias e centros padrao,
 --      sempre com WHERE NOT EXISTS / INSERT IGNORE (nada duplica);
@@ -473,7 +474,7 @@ unico = (
     + "-- ============================================================\n"
     + dados_acl + "\n" + dados_bancos + "\n"
     + "\n-- ============================================================\n"
-    + "-- 2. MIGRATIONS 0004 a 0007 (idempotentes)\n"
+    + "-- 2. MIGRATIONS 0004 a 0008 (idempotentes)\n"
     + "-- ============================================================\n"
     + "\n".join(blocks) + "\n"
     + corpo_bancos + "\n"

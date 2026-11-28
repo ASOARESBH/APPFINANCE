@@ -158,9 +158,9 @@ O repositório `ASOARESBH/phppadrao` foi usado apenas como origem da base. O des
 ### Arquivos SQL prontos para importar (`database/sql/`)
 | Arquivo | Quando usar | O que faz |
 | --- | --- | --- |
-| **`somase_mysql_unico.sql`** | **qualquer banco (recomendado)** | **arquivo único: cria as tabelas que faltarem, aplica as migrations 0004 a 0007, carrega perfis, permissões, 464 bancos, 17 categorias e 5 centros padrão, cria `payment_methods`/`investment_types` e o `admin@example.com`. Não tem `DROP`, `TRUNCATE` nem `DELETE`: pode ser importado em banco vazio ou em produção com dados, quantas vezes quiser.** |
+| **`somase_mysql_unico.sql`** | **qualquer banco (recomendado)** | **arquivo único: cria as tabelas que faltarem, aplica as migrations 0004 a 0008, carrega perfis, permissões, 464 bancos, 17 categorias e 5 centros padrão, cria `payment_methods`/`investment_types` e o `admin@example.com`. Não tem `DROP`, `TRUNCATE` nem `DELETE`: pode ser importado em banco vazio ou em produção com dados, quantas vezes quiser.** |
 | `somase_instalacao_completa.sql` | banco novo ou vazio | cria as 20 tabelas (já com a `0004`), carrega perfis, permissões, categorias e centros de custo padrão e cria `admin@example.com` / `Admin@123`. **Apaga as tabelas existentes.** |
-| `somase_atualizar_banco.sql` | banco que já tem dados (produção) | não apaga nada: consulta o `information_schema` e cria apenas o que falta nas migrations 0004 a 0007. Idempotente, roda em MySQL 5.7+/8 e MariaDB 10.3+ sem procedures. |
+| `somase_atualizar_banco.sql` | banco que já tem dados (produção) | não apaga nada: consulta o `information_schema` e cria apenas o que falta nas migrations 0004 a 0008. Idempotente, roda em MySQL 5.7+/8 e MariaDB 10.3+ sem procedures. |
 | `somase_completo_com_demo.sql` | homologação e testes | dump completo do banco de desenvolvimento (4 usuários de teste, 2 contas, 101 lançamentos, investimentos e logs). **Não usar em produção.** |
 
 Todos terminam com consultas `SELECT` de verificação, então o phpMyAdmin mostra na tela o resultado da importação. Os arquivos são gerados por `tools/build_sql.py` a partir do banco local.
@@ -225,8 +225,16 @@ Esta rodada adiciona três frentes que conversam entre si:
 - `InvestmentProjection` calcula a receita estimada: CDI/Selic 10,65% a.a. e IPCA 4,50% a.a. como referências no model, prefixado e taxa mensal. Exemplo: CDB de 110% do CDI sobre R$ 10.000 → **R$ 92,74/mês**.
 - A tela de investimentos mostra "Receita estimada do mês", a coluna "Estimado/mês" e o botão **Lançar estimado**, que abre o rendimento já preenchido (`/investimentos/{id}/rendimento?estimado=1`). O usuário confirma o valor real do mês; a estimativa é apenas sugestão.
 
+### 5. Uma conta, várias modalidades (corrente, poupança e investimento)
+- `accounts.parent_id` (migration **0008**) permite que uma conta principal agrupe as modalidades do mesmo banco. A principal continua sendo uma conta normal; cada modalidade tem saldo, agência, número e tipo próprios.
+- Em `/contas`, o cartão da principal mostra o **total consolidado** (principal + modalidades) e a lista das modalidades com saldo e link de edição. O botão **+ Modalidade** abre um menu com Corrente, Poupança, Investimento e Outros, já levando o vínculo, o banco e o nome sugerido (`NUBANK POUPANÇA`).
+- No formulário, o campo **Faz parte de outra conta?** vincula uma conta existente ou cria a modalidade; o banco é herdado quando fica em branco.
+- Regras: apenas um nível (modalidade não pode ter modalidade), nada de auto-vínculo, conta que já agrupa modalidades não pode virar modalidade e a exclusão da principal é bloqueada enquanto houver modalidades.
+- Os seletores de conta em lançamentos, transferências, importação e relatórios mostram a hierarquia (`↳ NUBANK POUPANÇA`); o saldo total continua somando principal + modalidades.
+- Migration idempotente `0008_account_groups.sql` + equivalente PostgreSQL, incluída no `somase_mysql_unico.sql` e no `somase_atualizar_banco.sql`.
+
 ### Migration e ordem de deploy
-- A migration desta rodada é **`database/migrations/0007_cep_payments_investments.sql`** (a anterior foi a `0006_documents_properties.sql`; o pedido citava `0005`, mas a **0005 já é a de bancos**, então foi renumerada).
+- As migrations desta rodada são **`database/migrations/0007_cep_payments_investments.sql`** e **`0008_account_groups.sql`** (a anterior foi a `0006_documents_properties.sql`; o pedido citava `0005`, mas a **0005 já é a de bancos**, então foi renumerada).
 - Ela é idempotente (consulta `information_schema` + `PREPARE/EXECUTE`), pode ser importada duas vezes no phpMyAdmin sem erro e não altera dados existentes (centros antigos viram `kind = 'general'`).
 - **Ordem obrigatória**: 1) importar a migration no MySQL de produção; 2) enviar os arquivos; 3) conferir permissão de escrita em `storage/uploads`.
 - Versão PostgreSQL regenerada por `python3 tools/build_postgres_sql.py --validar` (o gerador agora entende o padrão `information_schema` + `PREPARE` e produz `ADD COLUMN IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`).
@@ -248,7 +256,7 @@ bash tools/validar_tudo.sh       # PHP, JS, paridade SQL e smoke test
 
 Se aparecer `Table '...payment_methods' doesn't exist` (ou qualquer tabela/coluna da 0006/0007), o código novo chegou ao servidor antes da migration. **Os dados existentes não são afetados**: falta apenas a estrutura nova.
 
-1. Abra `/_atualizar.php` logado como administrador (ou informe o `APP_SECRET`). A tela lista as migrations 0004 a 0007 com o status de cada uma e o que exatamente falta.
+1. Abra `/_atualizar.php` logado como administrador (ou informe o `APP_SECRET`). A tela lista as migrations 0004 a 0008 com o status de cada uma e o que exatamente falta.
 2. Clique em **Aplicar migrations pendentes**. O atualizador executa somente o que está faltando, na ordem correta, sem apagar nada.
 3. Confira a seção **Seus dados**: ela mostra a contagem de usuários, contas, lançamentos, centros de custo, investimentos e catálogos. Se `transactions` e `accounts` estiverem zerados, o banco foi recriado — nesse caso, restaure o backup mais recente pelo cPanel (Arquivos → Backup) e depois aplique a migration.
 

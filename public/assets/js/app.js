@@ -218,6 +218,25 @@
         document.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(); });
     };
 
+    /* ---------- menu de modalidades da conta ---------- */
+    // Fecha o menu "+ Modalidade" ao clicar fora, apertar Escape ou escolher
+    // uma opção, mantendo o comportamento nativo de <details>.
+    const initModalityMenu = () => {
+        const menus = document.querySelectorAll('.modality-add');
+        if (!menus.length) return;
+        const closeAll = (except) => {
+            menus.forEach((menu) => { if (menu !== except) menu.removeAttribute('open'); });
+        };
+        document.addEventListener('click', (event) => {
+            const inside = event.target.closest('.modality-add');
+            closeAll(inside);
+        });
+        document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeAll(); });
+        menus.forEach((menu) => {
+            menu.querySelectorAll('a').forEach((link) => link.addEventListener('click', () => menu.removeAttribute('open')));
+        });
+    };
+
     /* ---------- formularios ---------- */
     const initForms = () => {
         document.querySelectorAll('[data-dismiss]').forEach((button) => {
@@ -248,6 +267,14 @@
                 if (!typeInput) return;
                 typeInput.value = type;
                 typeOptions.forEach((option) => option.classList.toggle('active', option.dataset.type === type));
+                form.classList.toggle('is-income', type === 'income');
+                const saveButton = form.querySelector('[data-save-button]');
+                if (saveButton) {
+                    const editing = saveButton.dataset.editing === '1';
+                    saveButton.textContent = editing
+                        ? 'Salvar alterações'
+                        : (type === 'income' ? 'Salvar receita' : 'Salvar despesa');
+                }
                 categorySelect?.querySelectorAll('option[data-category-type]').forEach((option) => {
                     option.hidden = option.dataset.categoryType !== type;
                     if (option.hidden && option.selected) categorySelect.value = '';
@@ -487,6 +514,7 @@
         initPasswordToggles();
         initLogin();
         initRegister();
+        initModalityMenu();
 
         const charts = document.querySelectorAll('[data-chart="evolution"]');
         const donuts = document.querySelectorAll('[data-chart="donut"]');
