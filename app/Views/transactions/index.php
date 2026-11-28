@@ -105,12 +105,18 @@ $rotuloPeriodo = $padraoDebitos ? 'Débitos de ' . $mesAtual : ($periodoAtivo ? 
         <div><span class="eyebrow"><?= htmlspecialchars($rotuloPeriodo) ?></span><h3><?= count($transactions) ?> nesta página</h3></div>
         <span class="muted-text">Página <?= (int) $page ?> de <?= (int) $pages ?></span>
     </div>
+    <div class="selection-bar" data-selection-bar hidden>
+        <span class="selection-count"><b data-selection-count>0</b> <span data-selection-label>selecionados</span></span>
+        <strong class="selection-total" data-selection-total>R$ 0,00</strong>
+        <span class="selection-detail" data-selection-detail></span>
+        <button type="button" class="selection-clear" data-selection-clear>Limpar seleção</button>
+    </div>
     <?php if (!$transactions): ?>
         <div class="empty-state"><span class="empty-icon">◌</span><h3>Nenhum lançamento encontrado</h3><p>Ajuste os filtros ou registre sua primeira receita ou despesa.</p><a class="button button-primary" href="/lancamentos/novo">Adicionar lançamento</a></div>
     <?php else: ?>
         <div class="transaction-table-wrap">
-            <table class="data-table">
-                <thead><tr><th>Data</th><th>Vencimento</th><th>Descrição</th><th>Categoria</th><th>Conta</th><th>Status</th><th class="align-right">Valor</th><th></th></tr></thead>
+            <table class="data-table" data-selectable-table>
+                <thead><tr><th class="select-col"><input type="checkbox" data-select-all aria-label="Selecionar todos os lançamentos desta página"></th><th>Data</th><th>Vencimento</th><th>Descrição</th><th>Categoria</th><th>Conta</th><th>Status</th><th class="align-right">Valor</th><th></th></tr></thead>
                 <tbody>
                 <?php foreach ($transactions as $item): ?>
                     <?php
@@ -138,6 +144,7 @@ $rotuloPeriodo = $padraoDebitos ? 'Débitos de ' . $mesAtual : ($periodoAtivo ? 
                     $jaBaixado = $item->type !== 'transfer' && in_array($item->status, ['paid', 'received'], true);
                     ?>
                     <tr>
+                        <td class="select-cell"><input type="checkbox" data-row-select data-amount="<?= htmlspecialchars((string) $item->amount) ?>" data-type="<?= htmlspecialchars($item->type) ?>" data-description="<?= htmlspecialchars($item->description) ?>" aria-label="Selecionar <?= htmlspecialchars($item->description) ?>"></td>
                         <td data-label="Data"><?= date('d/m/Y', strtotime($item->transaction_date)) ?></td>
                         <td data-label="Vencimento" class="due-cell <?= $vencimentoClasse ?>">
                             <?php if ($vencimento): ?>

@@ -218,6 +218,7 @@ Esta rodada adiciona três frentes que conversam entre si:
 - Depois da baixa, o usuário volta para a mesma listagem filtrada (`return_to`, aceito apenas para caminhos internos de `/lancamentos`).
 - No formulário de novo lançamento, **Vencimento** e **Forma de pagamento** ficam na área principal (sem abrir "Mais opções"), e a **Data do lançamento** desceu para a última linha, ao lado do status. "Mais opções" ficou apenas com recorrência e observação.
 - **Status do novo lançamento é sempre em aberto**: Pendente (despesa) ou Prevista (receita), enviado por campo oculto e exibido como texto. A baixa é feita depois, na lista. Na edição o seletor de status continua disponível para correções.
+- **Seleção com soma**: cada linha tem checkbox e o cabeçalho marca/desmarca a página inteira. A barra `data-selection-bar` mostra a quantidade, o total líquido (receitas positivas, despesas negativas, transferências fora da soma) e o detalhamento por tipo, atualizando a cada marcação. "Limpar seleção" zera tudo e a barra só aparece quando há algo marcado.
 
 ### 3. Lançamentos em MAIÚSCULA e forma "DÉBITO EM CONTA"
 - `FinanceService` normaliza descrição e observação com `mb_strtoupper` (acentos preservados) antes de gravar; o formulário também aplica maiúsculas enquanto se digita.

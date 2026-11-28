@@ -304,6 +304,73 @@
     };
 
     /* ---------- formularios ---------- */
+    /* ---------- selecao de lancamentos com soma ---------- */
+    // Soma o que esta marcado: receitas entram positivas, despesas negativas
+    // e transferencias ficam fora (movimentacao interna).
+    const initTransactionSelection = () => {
+        const table = document.querySelector('[data-selectable-table]');
+        if (!table) return;
+        const boxes = Array.from(table.querySelectorAll('[data-row-select]'));
+        const all = table.querySelector('[data-select-all]');
+        const bar = document.querySelector('[data-selection-bar]');
+        if (!boxes.length || !bar) return;
+        const countEl = bar.querySelector('[data-selection-count]');
+        const totalEl = bar.querySelector('[data-selection-total]');
+        const detailEl = bar.querySelector('[data-selection-detail]');
+        const labelEl = bar.querySelector('[data-selection-label]');
+        const clear = bar.querySelector('[data-selection-clear]');
+        const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
+        const update = () => {
+            const selected = boxes.filter((box) => box.checked);
+            let receitas = 0;
+            let despesas = 0;
+            let transferencias = 0;
+            selected.forEach((box) => {
+                const valor = Number(box.dataset.amount) || 0;
+                if (box.dataset.type === 'income') receitas += valor;
+                else if (box.dataset.type === 'expense') despesas += valor;
+                else transferencias += 1;
+            });
+            const total = receitas - despesas;
+            if (countEl) countEl.textContent = String(selected.length);
+            if (labelEl) labelEl.textContent = selected.length === 1 ? 'selecionado' : 'selecionados';
+            if (totalEl) {
+                totalEl.textContent = `${total < 0 ? '-' : ''}${money.format(Math.abs(total))}`;
+                totalEl.classList.toggle('negative', total < 0);
+                totalEl.classList.toggle('positive', total > 0);
+            }
+            if (detailEl) {
+                const partes = [];
+                if (receitas > 0) partes.push(`${money.format(receitas)} em receitas`);
+                if (despesas > 0) partes.push(`${money.format(despesas)} em despesas`);
+                if (transferencias > 0) partes.push(`${transferencias} ${transferencias === 1 ? 'transferência' : 'transferências'} fora da soma`);
+                detailEl.textContent = partes.join(' · ');
+            }
+            bar.hidden = selected.length === 0;
+            boxes.forEach((box) => box.closest('tr')?.classList.toggle('is-selected', box.checked));
+            if (all) {
+                all.checked = selected.length === boxes.length;
+                all.indeterminate = selected.length > 0 && selected.length < boxes.length;
+            }
+        };
+
+        boxes.forEach((box) => box.addEventListener('change', update));
+        if (all) {
+            all.addEventListener('change', () => {
+                boxes.forEach((box) => { box.checked = all.checked; });
+                update();
+            });
+        }
+        if (clear) {
+            clear.addEventListener('click', () => {
+                boxes.forEach((box) => { box.checked = false; });
+                update();
+            });
+        }
+        update();
+    };
+
     const initForms = () => {
         document.querySelectorAll('[data-dismiss]').forEach((button) => {
             button.addEventListener('click', () => button.closest('.flash')?.remove());
@@ -593,6 +660,7 @@
         initRegister();
         initModalityMenu();
         initRowMenus();
+        initTransactionSelection();
 
         const charts = document.querySelectorAll('[data-chart="evolution"]');
         const donuts = document.querySelectorAll('[data-chart="donut"]');
