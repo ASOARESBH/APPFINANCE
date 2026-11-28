@@ -8,6 +8,83 @@ class Account extends Model
 {
     protected string $table = 'accounts';
 
+    /** Tipos aceitos em accounts.account_type (migration 0009 incluiu o cartao). */
+    public const TYPES = ['checking', 'savings', 'investment', 'cash', 'other', 'credit_card'];
+
+    /** Rotulos usados nas telas e nos seletores. */
+    public const TYPE_LABELS = [
+        'checking'    => 'Conta corrente',
+        'savings'     => 'Poupança',
+        'investment'  => 'Investimento',
+        'cash'        => 'Carteira / dinheiro',
+        'other'       => 'Outros',
+        'credit_card' => 'Cartão de crédito',
+    ];
+
+    /** Bandeiras de cartao aceitas (valor gravado => rotulo exibido). */
+    public const CARD_BRANDS = [
+        'visa'       => 'Visa',
+        'mastercard' => 'Mastercard',
+        'elo'        => 'Elo',
+        'amex'       => 'American Express',
+        'hipercard'  => 'Hipercard',
+        'diners'     => 'Diners Club',
+        'discover'   => 'Discover',
+        'aura'       => 'Aura',
+        'jcb'        => 'JCB',
+        'banescard'  => 'Banescard',
+        'cabal'      => 'Cabal',
+        'credz'      => 'Credz',
+        'outros'     => 'Outros',
+    ];
+
+    public static function cardBrandLabel(?string $brand): string
+    {
+        return self::CARD_BRANDS[(string) $brand] ?? '';
+    }
+
+    public static function typeLabel(?string $type): string
+    {
+        return self::TYPE_LABELS[(string) $type] ?? 'Conta';
+    }
+
+    /** Cartoes de credito do usuario (para seletores e telas de fatura). */
+    public function cardsForUser(int $userId, bool $activeOnly = false): array
+    {
+        $sql = "SELECT * FROM accounts WHERE user_id = :user_id AND account_type = 'credit_card'";
+        if ($activeOnly) $sql .= " AND status = 'active'";
+        $sql .= ' ORDER BY name ASC';
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute(['user_id' => $userId]);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Quanto do limite ja foi usado. O saldo da conta do cartao fica negativo
+     * a cada despesa paga, entao o usado e o saldo invertido (nunca negativo).
+     */
+    public static function cardUsed(object $account): float
+    {
+        return max(0.0, -1 * (float) ($account->current_balance ?? 0));
+    }
+
+    /**
+     * Limite disponivel: parte do disponivel informado (ou do limite, quando o
+     * disponivel nao foi preenchido) e desconta a fatura em aberto — assim o
+     * numero acompanha as compras lancadas no cartao.
+     */
+    public static function cardAvailable(object $account): ?float
+    {
+        $base = $account->credit_available ?? null;
+        if ($base === null) {
+            $base = $account->credit_limit ?? null;
+        }
+        if ($base === null) {
+            return null;
+        }
+        return max(0.0, (float) $base - self::cardUsed($account));
+    }
+
     public function forUser(int $userId, bool $activeOnly = false): array
     {
         $sql = 'SELECT * FROM accounts WHERE user_id = :user_id';
@@ -25,6 +102,10 @@ class Account extends Model
             $pai = (int) ($conta->parent_id ?? 0);
             $conta->display_name = $pai > 0 && isset($nomes[$pai]) ? '↳ ' . $conta->name : (string) $conta->name;
             $conta->parent_name  = $pai > 0 ? ($nomes[$pai] ?? null) : null;
+            $conta->is_card     = ($conta->account_type ?? '') === 'credit_card';
+            $conta->type_label  = self::typeLabel($conta->account_type ?? null);
+            $conta->card_used   = $conta->is_card ? self::cardUsed($conta) : null;
+            $conta->card_available = $conta->is_card ? self::cardAvailable($conta) : null;
         }
 
         return $contas;
@@ -54,7 +135,9 @@ class Account extends Model
             $grupos[(int) $conta->id] = [
                 'account'  => $conta,
                 'children' => [],
-                'total'    => (float) $conta->current_balance,
+                // Cartao nao entra no total consolidado: o saldo dele e a fatura
+                // (divida), nao dinheiro disponivel.
+                'total'    => ($conta->account_type ?? '') === 'credit_card' ? 0.0 : (float) $conta->current_balance,
             ];
         }
 
@@ -62,7 +145,9 @@ class Account extends Model
             $pai = (int) ($conta->parent_id ?? 0);
             if ($pai > 0 && isset($grupos[$pai])) {
                 $grupos[$pai]['children'][] = $conta;
-                $grupos[$pai]['total'] += (float) $conta->current_balance;
+                if (($conta->account_type ?? '') !== 'credit_card') {
+                    $grupos[$pai]['total'] += (float) $conta->current_balance;
+                }
             }
         }
 
@@ -114,9 +199,11 @@ class Account extends Model
         $stmt = $this->pdo->prepare(
             'INSERT INTO accounts
                 (user_id, parent_id, name, bank_name, bank_code, account_type, agency, account_number,
+                 credit_limit, credit_available, card_last4, card_brand, invoice_due_day,
                  investment_type_id, investment_rate, investment_rate_period,
                  initial_balance, current_balance, initial_date, status, notes)
              VALUES (:user_id, :parent_id, :name, :bank_name, :bank_code, :account_type, :agency, :account_number,
+                     :credit_limit, :credit_available, :card_last4, :card_brand, :invoice_due_day,
                      :investment_type_id, :investment_rate, :investment_rate_period,
                      :initial_balance, :current_balance, :initial_date, :status, :notes)'
         );
@@ -129,6 +216,11 @@ class Account extends Model
             'account_type' => $data['account_type'],
             'agency' => $data['agency'],
             'account_number' => $data['account_number'],
+            'credit_limit' => $data['credit_limit'] ?? null,
+            'credit_available' => $data['credit_available'] ?? null,
+            'card_last4' => $data['card_last4'] ?? null,
+            'card_brand' => $data['card_brand'] ?? null,
+            'invoice_due_day' => $data['invoice_due_day'] ?? null,
             'investment_type_id' => $data['investment_type_id'] ?? null,
             'investment_rate' => $data['investment_rate'] ?? null,
             'investment_rate_period' => $data['investment_rate_period'] ?? 'annual',
@@ -146,6 +238,8 @@ class Account extends Model
         $stmt = $this->pdo->prepare(
             'UPDATE accounts SET parent_id = :parent_id, name = :name, bank_name = :bank_name, bank_code = :bank_code, account_type = :account_type,
                 agency = :agency, account_number = :account_number,
+                credit_limit = :credit_limit, credit_available = :credit_available,
+                card_last4 = :card_last4, card_brand = :card_brand, invoice_due_day = :invoice_due_day,
                 investment_type_id = :investment_type_id, investment_rate = :investment_rate,
                 investment_rate_period = :investment_rate_period,
                 status = :status, notes = :notes
@@ -161,6 +255,11 @@ class Account extends Model
             'account_type' => $data['account_type'],
             'agency' => $data['agency'],
             'account_number' => $data['account_number'],
+            'credit_limit' => $data['credit_limit'] ?? null,
+            'credit_available' => $data['credit_available'] ?? null,
+            'card_last4' => $data['card_last4'] ?? null,
+            'card_brand' => $data['card_brand'] ?? null,
+            'invoice_due_day' => $data['invoice_due_day'] ?? null,
             'investment_type_id' => $data['investment_type_id'] ?? null,
             'investment_rate' => $data['investment_rate'] ?? null,
             'investment_rate_period' => $data['investment_rate_period'] ?? 'annual',
@@ -177,7 +276,10 @@ class Account extends Model
 
     public function totalBalance(int $userId): float
     {
-        $stmt = $this->pdo->prepare("SELECT COALESCE(SUM(current_balance), 0) FROM accounts WHERE user_id = :user_id AND status = 'active'");
+        $stmt = $this->pdo->prepare(
+            "SELECT COALESCE(SUM(current_balance), 0) FROM accounts
+             WHERE user_id = :user_id AND status = 'active' AND account_type <> 'credit_card'"
+        );
         $stmt->execute(['user_id' => $userId]);
         return (float) $stmt->fetchColumn();
     }

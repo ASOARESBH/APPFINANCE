@@ -8,6 +8,7 @@ use App\Core\Logger;
 use App\Models\Account;
 use App\Models\Category;
 use App\Models\CostCenter;
+use App\Models\ImportRule;
 use App\Models\Transaction;
 use App\Services\Documents\DocumentAnalyzer;
 use App\Services\Documents\StatementParser;
@@ -40,6 +41,7 @@ class ImportController extends Controller
             'accounts' => (new Account())->forUser($userId, true),
             'costCenters' => (new CostCenter())->forUser($userId, true),
             'categories' => (new Category())->forUser($userId, null, true),
+            'rulesCount' => (new ImportRule())->countForUser($userId),
         ]);
     }
 
@@ -112,7 +114,8 @@ class ImportController extends Controller
         }
         try {
             $accountId = FinanceInput::intId($payload['account_id'] ?? null, 'Conta', true);
-            if (!(new Account())->findForUser($accountId, $userId)) {
+            $conta = (new Account())->findForUser($accountId, $userId);
+            if (!$conta) {
                 $this->json(['ok' => false, 'error' => 'Conta não encontrada.'], 422);
                 return;
             }
@@ -123,8 +126,13 @@ class ImportController extends Controller
 
         $servico = new FinanceService();
         $modelo = new Transaction();
+        $regras = new ImportRule();
+        $categorias = new Category();
+        $centros = new CostCenter();
+        $ehCartao = ($conta->account_type ?? '') === 'credit_card';
         $importados = 0;
         $ignorados = 0;
+        $aprendidos = 0;
         $erros = [];
 
         foreach ($rows as $i => $row) {
@@ -148,24 +156,47 @@ class ImportController extends Controller
                     $ignorados++;
                     continue;
                 }
+
+                // Categoria e centro de custo precisam ser do proprio usuario.
+                $categoriaId = FinanceInput::intId($row['category_id'] ?? null, 'Categoria');
+                if ($categoriaId && !$categorias->findForUser($categoriaId, $userId)) {
+                    $categoriaId = null;
+                }
+                $centroId = FinanceInput::intId($row['cost_center_id'] ?? null, 'Centro de custo');
+                if ($centroId && !$centros->findForUser($centroId, $userId)) {
+                    $centroId = null;
+                }
+
+                // Compra no cartao: forma de pagamento e vencimento da fatura.
+                $metodo = $ehCartao ? 'cartao_credito' : 'transfer';
+                $vencimento = $ehCartao
+                    ? $this->invoiceDueDate($data, $conta->invoice_due_day ?? null)
+                    : $data;
+
                 $status = $tipo === 'income' ? 'received' : 'paid';
                 $id = $servico->createTransaction($userId, [
                     'type' => $tipo,
                     'description' => (string) ($row['description'] ?? 'Lançamento importado'),
                     'amount' => number_format($valor, 2, '.', ''),
                     'account_id' => $accountId,
-                    'category_id' => $row['category_id'] ?? null,
-                    'cost_center_id' => $row['cost_center_id'] ?? null,
+                    'category_id' => $categoriaId,
+                    'cost_center_id' => $centroId,
                     'transaction_date' => $data,
-                    'due_date' => $data,
+                    'due_date' => $vencimento,
                     'payment_date' => $data,
                     'status' => $status,
-                    'payment_method' => 'transfer',
+                    'payment_method' => $metodo,
                     'notes' => 'Importado de extrato em ' . date('d/m/Y H:i'),
                     'frequency' => 'none',
                 ]);
                 if ($ref !== '') {
                     $modelo->setImportRef($id, $userId, $ref);
+                }
+
+                // Aprende para a proxima importacao: mesma descricao -> mesma
+                // categoria e mesmo centro de custo.
+                if ($regras->remember($userId, $accountId, $tipo, (string) ($row['description'] ?? ''), $categoriaId, $centroId)) {
+                    $aprendidos++;
                 }
                 $importados++;
             } catch (Throwable $e) {
@@ -174,17 +205,52 @@ class ImportController extends Controller
         }
 
         AuditLogger::log('import', 'transaction', null, [
-            'account_id' => $accountId, 'importados' => $importados, 'ignorados' => $ignorados, 'erros' => count($erros),
+            'account_id' => $accountId, 'cartao' => $ehCartao, 'importados' => $importados,
+            'ignorados' => $ignorados, 'erros' => count($erros),
         ]);
         $this->json([
             'ok' => true,
             'imported' => $importados,
             'skipped' => $ignorados,
+            'learned' => $aprendidos,
             'errors' => $erros,
             'message' => $importados . ' lançamento(s) importado(s)'
                 . ($ignorados ? ', ' . $ignorados . ' ignorado(s)' : '')
                 . ($erros ? ', ' . count($erros) . ' com erro' : '') . '.',
         ]);
+    }
+
+    /**
+     * Vencimento da fatura para uma compra no cartao: usa o dia configurado
+     * no cartao e, quando a compra acontece depois desse dia, joga para a
+     * fatura seguinte. Sem dia configurado, mantem a data da compra.
+     */
+    private function invoiceDueDate(string $data, mixed $diaFatura): string
+    {
+        $dia = (int) ($diaFatura ?? 0);
+        if ($dia < 1 || $dia > 31) {
+            return $data;
+        }
+        try {
+            $compra = new \DateTimeImmutable($data);
+        } catch (Throwable $e) {
+            return $data;
+        }
+
+        $vencimento = $this->dateWithDay((int) $compra->format('Y'), (int) $compra->format('n'), $dia);
+        if ($vencimento < $compra) {
+            $proximo = $compra->modify('first day of next month');
+            $vencimento = $this->dateWithDay((int) $proximo->format('Y'), (int) $proximo->format('n'), $dia);
+        }
+        return $vencimento->format('Y-m-d');
+    }
+
+    /** Data com o dia pedido, ajustada para meses mais curtos (31 -> 28/30). */
+    private function dateWithDay(int $ano, int $mes, int $dia): \DateTimeImmutable
+    {
+        $primeiro = new \DateTimeImmutable(sprintf('%04d-%02d-01', $ano, $mes));
+        $diasNoMes = (int) $primeiro->format('t');
+        return new \DateTimeImmutable(sprintf('%04d-%02d-%02d', $ano, $mes, min($dia, $diasNoMes)));
     }
 
     /**
@@ -196,14 +262,19 @@ class ImportController extends Controller
         $refs = array_map(static fn($l) => (string) $l['import_ref'], $linhas);
         $existentes = array_flip($modelo->existingImportRefs($userId, $accountId, $refs));
 
-        // Categorias aprendidas: descricao -> categoria/centro mais usados.
+        // 1) Regras aprendidas nas importacoes anteriores (import_rules).
+        //    E a memoria mais confiavel: o usuario confirmou categoria e centro
+        //    para aquela descricao, inclusive em extratos de cartao.
+        $regras = new ImportRule();
+
+        // 2) Historico de lancamentos: descricao -> categoria/centro mais usados.
         $historico = [];
         $stmt = \App\Core\Database::getInstance()->prepare(
             "SELECT description, category_id, cost_center_id, COUNT(*) AS total
              FROM transactions
-             WHERE user_id = :u AND type = 'expense' AND category_id IS NOT NULL
+             WHERE user_id = :u AND (category_id IS NOT NULL OR cost_center_id IS NOT NULL)
              GROUP BY description, category_id, cost_center_id
-             ORDER BY total DESC LIMIT 400"
+             ORDER BY total DESC LIMIT 800"
         );
         $stmt->execute(['u' => $userId]);
         foreach ($stmt->fetchAll() as $h) {
@@ -218,13 +289,23 @@ class ImportController extends Controller
         $saida = [];
         foreach ($linhas as $linha) {
             $descNorm = TextExtractor::normalize((string) $linha['description']);
+            $tipoLinha = ($linha['type'] ?? 'expense') === 'income' ? 'income' : 'expense';
             $categoriaId = null;
             $centroId = null;
-            foreach ($historico as $chave => $h) {
-                if ($chave !== '' && ($chave === $descNorm || str_contains($descNorm, $chave) || str_contains($chave, $descNorm))) {
-                    $categoriaId = (int) $h->category_id;
-                    $centroId = $h->cost_center_id ? (int) $h->cost_center_id : null;
-                    break;
+
+            $regra = $regras->bestMatch($userId, $tipoLinha, (string) $linha['description']);
+            if ($regra) {
+                $categoriaId = $regra->category_id ? (int) $regra->category_id : null;
+                $centroId = $regra->cost_center_id ? (int) $regra->cost_center_id : null;
+            }
+
+            if ($categoriaId === null || $centroId === null) {
+                foreach ($historico as $chave => $h) {
+                    if ($chave !== '' && ($chave === $descNorm || str_contains($descNorm, $chave) || str_contains($chave, $descNorm))) {
+                        $categoriaId = $categoriaId ?? ($h->category_id ? (int) $h->category_id : null);
+                        $centroId = $centroId ?? ($h->cost_center_id ? (int) $h->cost_center_id : null);
+                        break;
+                    }
                 }
             }
             if ($categoriaId === null) {
@@ -239,6 +320,7 @@ class ImportController extends Controller
             $saida[] = $linha + [
                 'category_id' => $categoriaId,
                 'cost_center_id' => $centroId,
+                'learned' => $regra !== null,
                 'duplicate' => $status,
                 'duplicate_hint' => $similar ? $similar->description : null,
                 'skip' => $status === 'imported',

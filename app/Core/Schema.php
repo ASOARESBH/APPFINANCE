@@ -76,6 +76,14 @@ class Schema
                 'accounts' => ['parent_id'],
             ],
         ],
+        [
+            'file'  => '0009_credit_cards.sql',
+            'label' => '0009 (cartão de crédito e memória da importação)',
+            'tables' => ['import_rules'],
+            'columns' => [
+                'accounts' => ['credit_limit', 'credit_available', 'card_last4', 'card_brand', 'invoice_due_day'],
+            ],
+        ],
     ];
 
     /** Nome do arquivo da migration que criou a tabela (para a tela de erro). */
@@ -85,6 +93,7 @@ class Schema
         'user_identities'    => '0004_user_registration.sql',
         'auth_attempts'      => '0004_user_registration.sql',
         'banks'              => '0005_banks.sql',
+        'import_rules'       => '0009_credit_cards.sql',
     ];
 
     /** Lista de migrations conhecidas (arquivo + rotulo). */

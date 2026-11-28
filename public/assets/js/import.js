@@ -63,6 +63,11 @@
             if (row.duplicate_hint) s.title = 'Já existe: ' + row.duplicate_hint;
             return s;
         }
+        if (row.learned) {
+            var l = el('span', { className: 'import-badge import-badge-learned', text: 'Aprendido' });
+            l.title = 'Categoria e centro de custo vieram de uma importação anterior.';
+            return l;
+        }
         return el('span', { className: 'import-badge', text: 'Novo' });
     }
 
@@ -221,6 +226,12 @@
             resultBox.innerHTML = '';
             var p = el('p', { className: 'import-done', text: data.message });
             resultBox.appendChild(p);
+            if (data.learned) {
+                resultBox.appendChild(el('p', {
+                    className: 'import-learned-note',
+                    text: data.learned + ' descrição(ões) memorizada(s): na próxima importação a categoria e o centro de custo já vêm preenchidos.'
+                }));
+            }
             if (data.errors && data.errors.length) {
                 var ul = el('ul', { className: 'import-errors' });
                 data.errors.forEach(function (e) { ul.appendChild(el('li', { text: e })); });

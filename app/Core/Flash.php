@@ -32,7 +32,15 @@ class Flash
     {
         // Aceita a chave nova (_flash) e a antiga (flash), usada por telas
         // antigas/controllers que ainda gravam direto na sessao.
-        $messages = array_merge($_SESSION['_flash'] ?? [], $_SESSION['flash'] ?? []);
+        $novas = $_SESSION['_flash'] ?? [];
+        $antigas = $_SESSION['flash'] ?? [];
+        // O formato antigo grava UMA mensagem (['type','message']) em vez de
+        // uma lista. Sem normalizar, o filtro abaixo descartava o aviso e o
+        // usuario nunca via o erro do cadastro.
+        if (is_array($antigas) && isset($antigas['message'])) {
+            $antigas = [$antigas];
+        }
+        $messages = array_merge(is_array($novas) ? $novas : [], is_array($antigas) ? $antigas : []);
         unset($_SESSION['_flash'], $_SESSION['flash']);
         return array_values(array_filter($messages, static function ($m) {
             return is_array($m) && isset($m['message']) && $m['message'] !== '';

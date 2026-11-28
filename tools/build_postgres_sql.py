@@ -439,6 +439,33 @@ def converter_alter(sql: str) -> list[str]:
     for acao in dividir_definicoes(corpo):
         baixo = acao.lower().strip()
 
+        # MODIFY COLUMN (usado para ampliar ENUM). No PostgreSQL o tipo vira
+        # varchar + CHECK; o check antigo (criado no CREATE TABLE, sem nome)
+        # precisa sair antes, por isso o bloco DO que procura por definicoes
+        # que citam a coluna.
+        m_modify = re.match(r'modify\s+(?:column\s+)?"?([a-z0-9_]+)"?\s+(.*)$', acao, re.I | re.S)
+        if m_modify:
+            coluna = m_modify.group(1).lower()
+            resto = m_modify.group(2).strip().rstrip(",")
+            m_tipo = re.match(r"([a-zA-Z]+(?:\s*\([^)]*\))?(?:\s+unsigned)?)", resto)
+            tipo_mysql = m_tipo.group(1) if m_tipo else "text"
+            tipo, check = tipo_pg(tipo_mysql)
+            saida.append(f'ALTER TABLE "{tabela}" ALTER COLUMN "{coluna}" TYPE {tipo};')
+            if check:
+                nome = f"chk_{tabela}_{coluna}"
+                saida.append(
+                    "DO $somase$\nDECLARE r record;\nBEGIN\n"
+                    "    FOR r IN SELECT conname FROM pg_constraint\n"
+                    f"        WHERE conrelid = '\"{tabela}\"'::regclass AND contype = 'c'\n"
+                    f"          AND pg_get_constraintdef(oid) LIKE '%{coluna}%'\n"
+                    "    LOOP\n"
+                    f"        EXECUTE format('ALTER TABLE \"{tabela}\" DROP CONSTRAINT %I', r.conname);\n"
+                    "    END LOOP;\n"
+                    "END\n$somase$;"
+                )
+                saida.append(f'ALTER TABLE "{tabela}" ADD CONSTRAINT "{nome}" CHECK ("{coluna}" {check});')
+            continue
+
         m_add_col = re.match(r'add\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?"([a-z0-9_]+)"\s+(.*)$', acao, re.I | re.S)
         if m_add_col and not baixo.startswith("add index") and not baixo.startswith("add key"):
             coluna = m_add_col.group(1)
@@ -474,7 +501,16 @@ def converter_alter(sql: str) -> list[str]:
             saida.append(f'ALTER TABLE "{tabela}" DROP COLUMN IF EXISTS "{m_drop.group(1).lower()}";')
             continue
 
-        if baixo.startswith("add constraint") or baixo.startswith("drop constraint"):
+        if baixo.startswith("add constraint"):
+            # PostgreSQL nao tem ADD CONSTRAINT IF NOT EXISTS: remove antes para
+            # a migration continuar importavel duas vezes.
+            m_nome = re.match(r'add\s+constraint\s+"?([a-z0-9_]+)"?', acao, re.I)
+            if m_nome:
+                saida.append(f'ALTER TABLE "{tabela}" DROP CONSTRAINT IF EXISTS "{m_nome.group(1).lower()}";')
+            saida.append(f'ALTER TABLE "{tabela}" {acao};')
+            continue
+
+        if baixo.startswith("drop constraint"):
             saida.append(f'ALTER TABLE "{tabela}" {acao};')
             continue
 
@@ -496,14 +532,18 @@ def expandir_blocos_condicionais(sql: str) -> str:
     "ADD COLUMN IF NOT EXISTS" e "CREATE INDEX IF NOT EXISTS", basta extrair
     o ALTER de dentro do IF e descartar o resto.
     """
+    # O DDL condicional pode vir entre aspas simples (com '' escapado) ou
+    # entre aspas duplas, quando o comando tem muitos literais (ENUM).
     padrao = re.compile(
-        r"SET\s+@sql\s*:=\s*IF\([^,]+,\s*'((?:[^']|'')*)'\s*,\s*'(?:[^']|'')*'\s*\)\s*;"
+        r"SET\s+@sql\s*:=\s*IF\([^,]+,\s*(?:'((?:[^']|'')*)'|\"((?:[^\"]|\"\")*)\")\s*,\s*'(?:[^']|'')*'\s*\)\s*;"
         r"\s*PREPARE\s+\w+\s+FROM\s+@sql\s*;\s*EXECUTE\s+\w+\s*;\s*DEALLOCATE\s+PREPARE\s+\w+\s*;",
         re.I | re.S,
     )
 
     def trocar(m: re.Match) -> str:
-        return m.group(1).replace("''", "'") + ";"
+        if m.group(1) is not None:
+            return m.group(1).replace("''", "'") + ";"
+        return m.group(2).replace('""', '"') + ";"
 
     sql = padrao.sub(trocar, sql)
     # Sobras (blocos sem PREPARE, por exemplo) nao podem virar SQL invalido.

@@ -22,4 +22,6 @@ ALTER TABLE "accounts" ADD COLUMN IF NOT EXISTS "parent_id" integer NULL;
 
 CREATE INDEX IF NOT EXISTS "idx_accounts_parent" ON "accounts" ("parent_id");
 
+ALTER TABLE "accounts" DROP CONSTRAINT IF EXISTS "fk_accounts_parent";
+
 ALTER TABLE "accounts" ADD CONSTRAINT "fk_accounts_parent" FOREIGN KEY ("parent_id") REFERENCES "accounts" ("id") ON DELETE SET NULL;

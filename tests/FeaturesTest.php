@@ -16,6 +16,8 @@ spl_autoload_register(static function (string $class): void {
 });
 
 use App\Models\CostCenter;
+use App\Models\Account;
+use App\Models\ImportRule;
 use App\Models\InvestmentType;
 use App\Models\PaymentMethod;
 use App\Services\CepService;
@@ -161,6 +163,25 @@ $endereco = CostCenter::composeAddress([
 check($endereco === 'Praça Sete de Setembro, 1000 - Sala 5 — Centro, Belo Horizonte/MG', 'monta endereco completo', 'Praça Sete de Setembro, 1000 - Sala 5 — Centro, Belo Horizonte/MG', $endereco);
 check(CostCenter::composeAddress(['street' => '', 'city' => '']) === null, 'endereco vazio vira null');
 check(CostCenter::composeAddress(['street' => 'Rua A', 'city' => 'Recife', 'state' => 'pe']) === 'Rua A — Recife/PE', 'monta endereco sem numero/bairro', 'Rua A — Recife/PE', CostCenter::composeAddress(['street' => 'Rua A', 'city' => 'Recife', 'state' => 'pe']));
+
+/* ------------------------------------------------------------------
+ | Cartao de credito e memoria da importacao
+ | ---------------------------------------------------------------- */
+grupo('Cartao de credito');
+check(Account::typeLabel('credit_card') === 'Cartão de crédito', 'rotulo do tipo cartao', 'Cartão de crédito', Account::typeLabel('credit_card'));
+check(Account::cardBrandLabel('mastercard') === 'Mastercard', 'rotulo da bandeira', 'Mastercard', Account::cardBrandLabel('mastercard'));
+check(Account::cardBrandLabel('inexistente') === '', 'bandeira desconhecida fica vazia');
+$cartao = (object) ['current_balance' => '-47.80', 'credit_limit' => '5000.00', 'credit_available' => null];
+check(quase(Account::cardUsed($cartao), 47.80, 0.001), 'fatura atual e o saldo invertido', 47.80, Account::cardUsed($cartao));
+check(quase(Account::cardAvailable($cartao), 4952.20, 0.001), 'disponivel desconta a fatura', 4952.20, Account::cardAvailable($cartao));
+$cartaoSemLimite = (object) ['current_balance' => '0.00', 'credit_limit' => null, 'credit_available' => null];
+check(Account::cardAvailable($cartaoSemLimite) === null, 'sem limite nao calcula disponivel');
+
+grupo('Memoria da importacao (import_rules)');
+check(ImportRule::normalizePattern('EBW*Spotify - NuPay') === 'ebw spotify nupay', 'normaliza descricao do cartao', 'ebw spotify nupay', ImportRule::normalizePattern('EBW*Spotify - NuPay'));
+check(ImportRule::normalizePattern('   ') === '', 'descricao vazia vira padrao vazio');
+check(ImportRule::normalizePattern('UBER   *TRIP 123') === 'uber trip 123', 'colapsa espacos e pontuacao', 'uber trip 123', ImportRule::normalizePattern('UBER   *TRIP 123'));
+check(ImportRule::normalizePattern('São Paulo') === 'sao paulo', 'remove acento do padrao', 'sao paulo', ImportRule::normalizePattern('São Paulo'));
 
 /* ------------------------------------------------------------------
  | Resultado

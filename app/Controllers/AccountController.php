@@ -33,8 +33,11 @@ class AccountController extends Controller
         $paiId = (int) ($_GET['pai'] ?? 0);
         $pai   = $paiId > 0 ? $model->findForUser($paiId, $this->userId()) : null;
         $tipo  = (string) ($_GET['tipo'] ?? '');
-        $tipo  = in_array($tipo, ['checking', 'savings', 'investment', 'other'], true) ? $tipo : null;
-        $rotulos = ['checking' => 'CORRENTE', 'savings' => 'POUPANÇA', 'investment' => 'INVESTIMENTO', 'other' => 'OUTROS'];
+        $tipo  = in_array($tipo, Account::TYPES, true) ? $tipo : null;
+        $rotulos = [
+            'checking' => 'CORRENTE', 'savings' => 'POUPANÇA', 'investment' => 'INVESTIMENTO',
+            'cash' => 'CARTEIRA', 'other' => 'OUTROS', 'credit_card' => 'CARTÃO DE CRÉDITO',
+        ];
         $sugestao = null;
         if ($pai && $tipo) {
             $base = trim((string) ($pai->bank_name ?: $pai->name));
@@ -49,6 +52,7 @@ class AccountController extends Controller
             'childrenCount'   => 0,
             'typeSelected'    => $tipo,
             'suggestedName'   => $sugestao,
+            'cardBrands'      => Account::CARD_BRANDS,
         ]);
     }
 
@@ -91,6 +95,7 @@ class AccountController extends Controller
             'parentSelected'  => (int) ($account->parent_id ?? 0) ?: null,
             'parentAccount'   => !empty($account->parent_id) ? $model->findForUser((int) $account->parent_id, $this->userId()) : null,
             'childrenCount'   => $model->countChildren((int) $account->id, $this->userId()),
+            'cardBrands'      => Account::CARD_BRANDS,
         ]);
     }
 
@@ -121,6 +126,11 @@ class AccountController extends Controller
                 'agency' => $account->agency, 'account_number' => $account->account_number,
                 'bank_code' => $account->bank_code ?? null,
                 'parent_id' => $account->parent_id ?? null,
+                'credit_limit' => $account->credit_limit ?? null,
+                'credit_available' => $account->credit_available ?? null,
+                'card_last4' => $account->card_last4 ?? null,
+                'card_brand' => $account->card_brand ?? null,
+                'invoice_due_day' => $account->invoice_due_day ?? null,
                 'investment_type_id' => $account->investment_type_id ?? null,
                 'investment_rate' => $account->investment_rate ?? null,
                 'investment_rate_period' => $account->investment_rate_period ?? 'annual',
@@ -160,7 +170,7 @@ class AccountController extends Controller
             'name' => FinanceInput::text($input['name'] ?? null, 'Nome da conta', 120),
             'bank_name' => FinanceInput::text($input['bank_name'] ?? null, 'Banco', 120, false),
             'bank_code' => $this->bankCode($input['bank_code'] ?? null, $input['bank_name'] ?? null),
-            'account_type' => FinanceInput::enum($input['account_type'] ?? 'checking', 'Tipo de conta', ['checking','savings','investment','cash','other'], 'checking'),
+            'account_type' => FinanceInput::enum($input['account_type'] ?? 'checking', 'Tipo de conta', Account::TYPES, 'checking'),
             'agency' => FinanceInput::text($input['agency'] ?? null, 'Agência', 40, false),
             'account_number' => FinanceInput::text($input['account_number'] ?? null, 'Número da conta', 80, false),
             'status' => FinanceInput::enum($input['status'] ?? 'active', 'Status', ['active','inactive'], 'active'),
@@ -170,6 +180,10 @@ class AccountController extends Controller
             'investment_rate' => null,
             'investment_rate_period' => 'annual',
         ];
+
+        // Cartao de credito: limite, disponivel, final, bandeira e vencimento da
+        // fatura. Para os demais tipos os campos ficam nulos.
+        $data = array_merge($data, $this->cardFields($input, $data['account_type']));
 
         // Modalidade herda o banco da conta principal quando o campo vem vazio,
         // para o cartao e os relatorios nao ficarem sem instituicao.
@@ -242,6 +256,80 @@ class AccountController extends Controller
         $raw = str_replace(',', '.', $raw);
         if (!is_numeric($raw)) throw new \InvalidArgumentException('Taxa inválida.');
         return round((float) $raw, 6);
+    }
+
+    /**
+     * Campos exclusivos do cartao de credito. Devolve todos nulos quando o
+     * tipo da conta nao e 'credit_card', para nao guardar limite em conta
+     * corrente. O disponivel, quando nao informado, comeca igual ao limite.
+     *
+     * @return array{credit_limit:?float,credit_available:?float,card_last4:?string,card_brand:?string,invoice_due_day:?int}
+     */
+    private function cardFields(array $input, string $type): array
+    {
+        $campos = [
+            'credit_limit' => null,
+            'credit_available' => null,
+            'card_last4' => null,
+            'card_brand' => null,
+            'invoice_due_day' => null,
+        ];
+        if ($type !== 'credit_card') {
+            return $campos;
+        }
+
+        $campos['credit_limit'] = $this->nullableAmount($input['credit_limit'] ?? null, 'Limite do cartão');
+        $campos['credit_available'] = $this->nullableAmount($input['credit_available'] ?? null, 'Limite disponível');
+        if ($campos['credit_available'] === null && $campos['credit_limit'] !== null) {
+            $campos['credit_available'] = $campos['credit_limit'];
+        }
+
+        $digitos = preg_replace('/\D/', '', (string) ($input['card_last4'] ?? ''));
+        if ($digitos !== '') {
+            if (strlen($digitos) > 4) {
+                $digitos = substr($digitos, -4);
+            }
+            if (strlen($digitos) < 4) {
+                throw new \InvalidArgumentException('Informe os 4 últimos dígitos do cartão (ex.: 1234).');
+            }
+            $campos['card_last4'] = $digitos;
+        }
+
+        $campos['card_brand'] = FinanceInput::nullableEnum(
+            $input['card_brand'] ?? null,
+            'Bandeira do cartão',
+            array_keys(Account::CARD_BRANDS)
+        );
+
+        $dia = preg_replace('/\D/', '', (string) ($input['invoice_due_day'] ?? ''));
+        if ($dia !== '') {
+            $dia = (int) $dia;
+            if ($dia < 1 || $dia > 31) {
+                throw new \InvalidArgumentException('O vencimento da fatura deve ser um dia entre 1 e 31.');
+            }
+            $campos['invoice_due_day'] = $dia;
+        }
+
+        return $campos;
+    }
+
+    /** Valor monetario opcional (vazio vira null, negativo e recusado). */
+    private function nullableAmount(mixed $value, string $field): ?float
+    {
+        $raw = str_replace(' ', '', trim((string) ($value ?? '')));
+        if ($raw === '') return null;
+        if (str_contains($raw, ',')) {
+            // Formato brasileiro: 1.500,00
+            $raw = str_replace(['.', ','], ['', '.'], $raw);
+        }
+        if (!is_numeric($raw)) {
+            throw new \InvalidArgumentException($field . ' inválido.');
+        }
+        $valor = round((float) $raw, 2);
+        if ($valor < 0) {
+            throw new \InvalidArgumentException($field . ' não pode ser negativo.');
+        }
+        return $valor;
     }
 
     /**

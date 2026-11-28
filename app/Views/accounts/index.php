@@ -1,6 +1,6 @@
 <?php
 $money = static fn($value) => 'R$ ' . number_format((float) $value, 2, ',', '.');
-$typeLabels = ['checking'=>'Conta corrente','savings'=>'Poupança','investment'=>'Investimento','cash'=>'Carteira / dinheiro','other'=>'Outros'];
+$typeLabels = \App\Models\Account::TYPE_LABELS;
 $grupos = $groups ?? [];
 $totalContas = count($accounts ?? []);
 $totalModalidades = max(0, $totalContas - count($grupos));
@@ -39,29 +39,62 @@ $csrf = htmlspecialchars($_SESSION['csrf_token'] ?? '');
                 <strong><?= $money($grupo['total']) ?></strong>
                 <small><?= $money($account->current_balance) ?> na conta principal</small>
             </div>
+        <?php elseif (($account->account_type ?? '') === 'credit_card'): $marca = \App\Models\Account::cardBrandLabel($account->card_brand ?? null); ?>
+            <div class="card-summary">
+                <div class="card-summary-item">
+                    <span>Limite disponível</span>
+                    <strong><?= $money(\App\Models\Account::cardAvailable($account)) ?></strong>
+                </div>
+                <div class="card-summary-item">
+                    <span>Fatura atual</span>
+                    <b><?= $money(\App\Models\Account::cardUsed($account)) ?></b>
+                </div>
+                <div class="card-summary-item">
+                    <span>Limite total</span>
+                    <b><?= $money($account->credit_limit ?? 0) ?></b>
+                </div>
+            </div>
+            <p class="card-meta">
+                <?php if ($marca !== ''): ?><span class="card-chip"><?= htmlspecialchars($marca) ?></span><?php endif; ?>
+                <?php if (!empty($account->card_last4)): ?><span class="card-chip">final <?= htmlspecialchars((string) $account->card_last4) ?></span><?php endif; ?>
+                <?php if (!empty($account->invoice_due_day)): ?><span class="card-chip">fatura vence dia <?= (int) $account->invoice_due_day ?></span><?php endif; ?>
+            </p>
+        <?php else: ?>
+            <strong><?= $money($account->current_balance) ?></strong>
+            <small><?= htmlspecialchars($typeLabels[$account->account_type] ?? 'Conta') ?> · inicial <?= $money($account->initial_balance) ?></small>
+        <?php endif; ?>
+
+        <?php if ($filhas): ?>
             <ul class="account-modalities">
-                <?php foreach ($filhas as $filha): ?>
+                <?php foreach ($filhas as $filha): $filhaCartao = ($filha->account_type ?? '') === 'credit_card'; ?>
                     <li class="<?= $filha->status === 'inactive' ? 'is-inactive' : '' ?>">
-                        <span class="modality-icon" aria-hidden="true">↳</span>
+                        <span class="modality-icon" aria-hidden="true"><?= $filhaCartao ? '▭' : '↳' ?></span>
                         <div class="modality-info">
                             <b title="<?= htmlspecialchars($filha->name) ?>"><?= htmlspecialchars($filha->name) ?></b>
-                            <small><?= htmlspecialchars($typeLabels[$filha->account_type] ?? 'Conta') ?><?= $filha->account_number ? ' · ' . htmlspecialchars((string) $filha->account_number) : '' ?></small>
+                            <small>
+                                <?= htmlspecialchars($typeLabels[$filha->account_type] ?? 'Conta') ?>
+                                <?php if ($filhaCartao): ?>
+                                    <?php if (!empty($filha->card_last4)): ?> · final <?= htmlspecialchars((string) $filha->card_last4) ?><?php endif; ?>
+                                    <?php if (!empty($filha->invoice_due_day)): ?> · vence dia <?= (int) $filha->invoice_due_day ?><?php endif; ?>
+                                <?php elseif ($filha->account_number): ?>
+                                    · <?= htmlspecialchars((string) $filha->account_number) ?>
+                                <?php endif; ?>
+                            </small>
                         </div>
-                        <strong><?= $money($filha->current_balance) ?></strong>
+                        <strong><?= $filhaCartao
+                            ? 'Fatura ' . $money(\App\Models\Account::cardUsed($filha))
+                            : $money($filha->current_balance) ?></strong>
                         <a class="modality-edit" href="/contas/<?= (int) $filha->id ?>/editar">Editar</a>
                     </li>
                 <?php endforeach; ?>
             </ul>
-        <?php else: ?>
-            <strong><?= $money($account->current_balance) ?></strong>
-            <small><?= htmlspecialchars($typeLabels[$account->account_type] ?? 'Conta') ?> · inicial <?= $money($account->initial_balance) ?></small>
         <?php endif; ?>
 
         <div class="card-actions">
             <details class="modality-add">
                 <summary>+ Modalidade</summary>
                 <div class="modality-menu">
-                    <?php foreach (['checking' => 'Corrente', 'savings' => 'Poupança', 'investment' => 'Investimento', 'other' => 'Outros'] as $tipoChave => $tipoRotulo): ?>
+                    <?php foreach (['checking' => 'Corrente', 'savings' => 'Poupança', 'investment' => 'Investimento', 'credit_card' => 'Cartão de crédito', 'other' => 'Outros'] as $tipoChave => $tipoRotulo): ?>
                         <a href="/contas/nova?pai=<?= (int) $account->id ?>&tipo=<?= $tipoChave ?>"><?= $tipoRotulo ?></a>
                     <?php endforeach; ?>
                 </div>
@@ -87,5 +120,6 @@ $csrf = htmlspecialchars($_SESSION['csrf_token'] ?? '');
 <p class="accounts-hint">
     <strong>Uma conta, várias modalidades.</strong> Se o seu banco tem corrente, poupança e investimento no mesmo lugar,
     cadastre a conta uma vez e use <strong>+ Modalidade</strong> para adicionar as demais — elas ficam agrupadas,
-    com saldo próprio e total consolidado.
+    com saldo próprio e total consolidado. O <strong>cartão de crédito</strong> entra como modalidade e guarda
+    limite, disponível, final, bandeira e o dia de vencimento da fatura — cadastre um para cada cartão.
 </p>

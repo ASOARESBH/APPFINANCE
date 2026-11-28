@@ -128,6 +128,12 @@ dentro da mesma conta. Ela entra no `/_atualizar.php`, no `somase_atualizar_banc
 e no `somase_mysql_unico.sql`; sem ela, o campo "Faz parte de outra conta?" não aparece
 e o vínculo não é gravado.
 
+A migration **0009** (`0009_credit_cards.sql`) libera o tipo `credit_card` em
+`accounts.account_type`, cria `credit_limit`, `credit_available`, `card_last4`,
+`card_brand` e `invoice_due_day` e a tabela `import_rules` (memória de categoria e
+centro de custo da importação em lote). Sem ela, o cartão de crédito não aparece nos
+tipos de conta e a importação não aprende as categorias.
+
 Se o teste acusar `Integrity constraint violation: 1452 ... fk_accounts_user`,
 a estrutura está certa mas a sessão é de um banco anterior: o `user_id` do
 cookie não existe mais em `users`. Peça ao usuário para sair e entrar
@@ -227,13 +233,19 @@ Vá em `https://seu-dominio.com.br/login`.
 4. Não há variável de ambiente nova obrigatória. A ordem dos provedores de CEP é fixa (ViaCEP → BrasilAPI → OpenCEP) e não exige chave. As taxas de referência (CDI/Selic 10,65% a.a., IPCA 4,50% a.a.) ficam em `app/Models/InvestmentType.php` (`REFERENCE_RATES`) para ajuste manual quando o Copom mudar.
 5. Teste em produção, nesta ordem: `/centros-custo` (digitar `01310-100` e conferir rua/bairro/cidade/UF); `/lancamentos` (deve abrir com o chip "Mostrando apenas débitos de…" e cinco cartões); `/lancamentos/novo` (digitar minúsculas e conferir que grava em MAIÚSCULA, e ver "DÉBITO EM CONTA" na lista); `/formas-pagamento`; `/investimentos/tipos`; `/investimentos` (botão "Lançar estimado").
 6. Se o sistema mostrar 503 "Banco de dados precisa ser atualizado", a 0007 ainda não foi importada — importe e recarregue. Nada é perdido: a migration só adiciona colunas/tabelas e semeia catálogos.
+## Rodada 28/11/2026 (2) — cartão de crédito e memória da importação
+1. **Banco primeiro**: importe `database/migrations/0009_credit_cards.sql` no phpMyAdmin (banco `inlaud99_appfinance`). É idempotente: rodar duas vezes não gera erro. Alternativa: `/_atualizar.php` ou `database/sql/somase_atualizar_banco.sql`.
+2. Envie os arquivos alterados: `app/Models/{Account,ImportRule}.php`, `app/Controllers/{AccountController,ImportController}.php`, `app/Core/{Schema,Flash}.php`, `app/Views/accounts/{form,index}.php`, `app/Views/transactions/{form,import}.php`, `public/_atualizar.php`, `public/assets/js/{app,import}.js` e `public/assets/css/app.css`.
+3. Teste, nesta ordem: `/contas` → **+ Modalidade → Cartão de crédito** (informe limite, final, bandeira e vencimento da fatura); abra `/lancamentos/novo` e confira o cartão no seletor de conta (a forma de pagamento já vem "Cartão de crédito"); em `/lancamentos/importar` escolha o cartão, importe a fatura, ajuste categoria/centro de custo e importe outra vez o mesmo extrato com datas novas: as linhas devem vir com o selo **Aprendido**.
+4. O cartão não soma no "saldo em contas" do painel nem no total consolidado da conta principal — o saldo dele é a fatura (dívida).
+
 ## Se a tela mostrar 503 "Banco de dados inconsistente"
 1. Isso significa que o código novo está no ar e falta uma migration (ex.: `payment_methods` da 0007). Nenhum dado foi apagado por isso.
-2. Abra `/_atualizar.php` logado como administrador e clique em **Aplicar migrations pendentes**. Ele detecta 0004 a 0008 e executa só o que falta.
+2. Abra `/_atualizar.php` logado como administrador e clique em **Aplicar migrations pendentes**. Ele detecta 0004 a 0009 e executa só o que falta.
 3. Confira a seção **Seus dados**. Se contas e lançamentos estiverem zerados, o banco foi recriado (uso indevido de `somase_instalacao_completa.sql`): restaure o backup do cPanel antes de continuar.
 4. Enquanto a migration não for aplicada, o sistema segue no ar com o aviso "Banco desatualizado" no topo e as formas de pagamento antigas.
 ## Arquivo único do MySQL (recomendado)
-`database/sql/somase_mysql_unico.sql` serve para banco novo **e** para banco com dados. Ele não tem `DROP`, `TRUNCATE` nem `DELETE`: cria as tabelas que faltarem, aplica as migrations 0004 a 0008, carrega perfis, permissões, bancos, categorias e centros padrão, e só cria o `admin@example.com` se ele ainda não existir. Pode ser importado quantas vezes quiser.
+`database/sql/somase_mysql_unico.sql` serve para banco novo **e** para banco com dados. Ele não tem `DROP`, `TRUNCATE` nem `DELETE`: cria as tabelas que faltarem, aplica as migrations 0004 a 0009, carrega perfis, permissões, bancos, categorias e centros padrão, e só cria o `admin@example.com` se ele ainda não existir. Pode ser importado quantas vezes quiser.
 1. No phpMyAdmin, selecione o banco `inlaud99_appfinance`.
 2. Aba **Importar** → escolha `somase_mysql_unico.sql` → **Executar**.
 3. Confira o resultado das consultas finais: 23 tabelas, 9 formas de pagamento, 14 tipos de investimento e a contagem dos seus lançamentos.

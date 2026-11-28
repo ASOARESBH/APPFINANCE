@@ -131,6 +131,13 @@ const MIGRACOES = [
         'label'   => '0008 — modalidades da mesma conta',
         'columns' => ['accounts' => ['parent_id']],
     ],
+    '0009_credit_cards.sql' => [
+        'label'   => '0009 — cartão de crédito e memória da importação',
+        'tables'  => ['import_rules'],
+        'columns' => [
+            'accounts' => ['credit_limit', 'credit_available', 'card_last4', 'card_brand', 'invoice_due_day'],
+        ],
+    ],
 ];
 
 /**

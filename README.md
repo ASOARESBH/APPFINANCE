@@ -158,9 +158,9 @@ O repositório `ASOARESBH/phppadrao` foi usado apenas como origem da base. O des
 ### Arquivos SQL prontos para importar (`database/sql/`)
 | Arquivo | Quando usar | O que faz |
 | --- | --- | --- |
-| **`somase_mysql_unico.sql`** | **qualquer banco (recomendado)** | **arquivo único: cria as tabelas que faltarem, aplica as migrations 0004 a 0008, carrega perfis, permissões, 464 bancos, 17 categorias e 5 centros padrão, cria `payment_methods`/`investment_types` e o `admin@example.com`. Não tem `DROP`, `TRUNCATE` nem `DELETE`: pode ser importado em banco vazio ou em produção com dados, quantas vezes quiser.** |
+| **`somase_mysql_unico.sql`** | **qualquer banco (recomendado)** | **arquivo único: cria as tabelas que faltarem, aplica as migrations 0004 a 0009, carrega perfis, permissões, 464 bancos, 17 categorias e 5 centros padrão, cria `payment_methods`/`investment_types` e o `admin@example.com`. Não tem `DROP`, `TRUNCATE` nem `DELETE`: pode ser importado em banco vazio ou em produção com dados, quantas vezes quiser.** |
 | `somase_instalacao_completa.sql` | banco novo ou vazio | cria as 20 tabelas (já com a `0004`), carrega perfis, permissões, categorias e centros de custo padrão e cria `admin@example.com` / `Admin@123`. **Apaga as tabelas existentes.** |
-| `somase_atualizar_banco.sql` | banco que já tem dados (produção) | não apaga nada: consulta o `information_schema` e cria apenas o que falta nas migrations 0004 a 0008. Idempotente, roda em MySQL 5.7+/8 e MariaDB 10.3+ sem procedures. |
+| `somase_atualizar_banco.sql` | banco que já tem dados (produção) | não apaga nada: consulta o `information_schema` e cria apenas o que falta nas migrations 0004 a 0009. Idempotente, roda em MySQL 5.7+/8 e MariaDB 10.3+ sem procedures. |
 | `somase_completo_com_demo.sql` | homologação e testes | dump completo do banco de desenvolvimento (4 usuários de teste, 2 contas, 101 lançamentos, investimentos e logs). **Não usar em produção.** |
 
 Todos terminam com consultas `SELECT` de verificação, então o phpMyAdmin mostra na tela o resultado da importação. Os arquivos são gerados por `tools/build_sql.py` a partir do banco local.
@@ -240,11 +240,24 @@ Esta rodada adiciona três frentes que conversam entre si:
 - Os seletores de conta em lançamentos, transferências, importação e relatórios mostram a hierarquia (`↳ NUBANK POUPANÇA`); o saldo total continua somando principal + modalidades.
 - Migration idempotente `0008_account_groups.sql` + equivalente PostgreSQL, incluída no `somase_mysql_unico.sql` e no `somase_atualizar_banco.sql`.
 
+### 6. Cartão de crédito como modalidade (migration 0009)
+- `accounts.account_type` passou a aceitar **`credit_card`**. O cartão é cadastrado como conta independente ou como modalidade da conta principal (**+ Modalidade → Cartão de crédito**), então o mesmo banco pode ter corrente, poupança e vários cartões.
+- Campos novos: `credit_limit` (limite), `credit_available` (disponível informado), `card_last4` (4 últimos dígitos), `card_brand` (Visa, Mastercard, Elo, Amex, Hipercard, Diners, Discover, Aura, JCB, Banescard, Cabal, Credz, Outros) e `invoice_due_day` (dia de vencimento da fatura, 1 a 31).
+- O cartão aparece em **todos** os seletores de conta (lançamentos, transferências, importação e relatórios) com o rótulo "· Cartão de crédito"; ao escolhê-lo, a forma de pagamento é sugerida como **Cartão de crédito**.
+- Em `/contas` o card do cartão mostra **limite disponível**, **fatura atual** e **limite total**, além de chips com bandeira, final e dia de vencimento. O cartão não entra no total consolidado nem no saldo total do painel: o saldo dele é dívida, não dinheiro disponível.
+- O disponível exibido é o valor informado (ou o limite) **menos a fatura atual**, para acompanhar as compras lançadas.
+
+### 7. Importação em lote com memória de categoria e centro de custo
+- Tabela **`import_rules`** (migration 0009): cada linha importada com categoria e/ou centro de custo vira uma regra `descrição normalizada → categoria + centro`, com contador de uso e data do último uso.
+- Na prévia, a ordem de sugestão é: **regra aprendida** → histórico de lançamentos → `DocumentAnalyzer` (palavras-chave). A grade marca essas linhas com o selo **Aprendido**.
+- Ao confirmar, o sistema grava/atualiza a regra e informa quantas descrições novas foram memorizadas. Na importação seguinte as mesmas descrições já vêm preenchidas — inclusive descrições de cartão que mudam de formato (`UBER - NUPAY`, `EBW*SPOTIFY - NUPAY`).
+- Importando em um cartão, os lançamentos entram com forma de pagamento **Cartão de crédito** e vencimento calculado pelo dia da fatura (compra depois do vencimento cai na fatura seguinte).
+
 ### Migration e ordem de deploy
-- As migrations desta rodada são **`database/migrations/0007_cep_payments_investments.sql`** e **`0008_account_groups.sql`** (a anterior foi a `0006_documents_properties.sql`; o pedido citava `0005`, mas a **0005 já é a de bancos**, então foi renumerada).
+- As migrations desta rodada são **`database/migrations/0008_account_groups.sql`** (modalidades) e **`0009_credit_cards.sql`** (cartão + memória da importação).
 - Ela é idempotente (consulta `information_schema` + `PREPARE/EXECUTE`), pode ser importada duas vezes no phpMyAdmin sem erro e não altera dados existentes (centros antigos viram `kind = 'general'`).
 - **Ordem obrigatória**: 1) importar a migration no MySQL de produção; 2) enviar os arquivos; 3) conferir permissão de escrita em `storage/uploads`.
-- Versão PostgreSQL regenerada por `python3 tools/build_postgres_sql.py --validar` (o gerador agora entende o padrão `information_schema` + `PREPARE` e produz `ADD COLUMN IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`).
+- Versão PostgreSQL regenerada por `python3 tools/build_postgres_sql.py --validar` (o gerador entende o padrão `information_schema` + `PREPARE`, `MODIFY COLUMN` de ENUM e gera `ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS` e `DROP CONSTRAINT IF EXISTS`).
 
 ### Novas variáveis de ambiente
 ```
@@ -263,7 +276,7 @@ bash tools/validar_tudo.sh       # PHP, JS, paridade SQL e smoke test
 
 Se aparecer `Table '...payment_methods' doesn't exist` (ou qualquer tabela/coluna da 0006/0007), o código novo chegou ao servidor antes da migration. **Os dados existentes não são afetados**: falta apenas a estrutura nova.
 
-1. Abra `/_atualizar.php` logado como administrador (ou informe o `APP_SECRET`). A tela lista as migrations 0004 a 0008 com o status de cada uma e o que exatamente falta.
+1. Abra `/_atualizar.php` logado como administrador (ou informe o `APP_SECRET`). A tela lista as migrations 0004 a 0009 com o status de cada uma e o que exatamente falta.
 2. Clique em **Aplicar migrations pendentes**. O atualizador executa somente o que está faltando, na ordem correta, sem apagar nada.
 3. Confira a seção **Seus dados**: ela mostra a contagem de usuários, contas, lançamentos, centros de custo, investimentos e catálogos. Se `transactions` e `accounts` estiverem zerados, o banco foi recriado — nesse caso, restaure o backup mais recente pelo cPanel (Arquivos → Backup) e depois aplique a migration.
 

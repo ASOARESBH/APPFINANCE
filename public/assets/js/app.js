@@ -435,6 +435,19 @@
             };
             typeOptions.forEach((option) => option.addEventListener('click', () => applyType(option.dataset.type)));
             applyType(typeInput?.value || 'expense');
+
+            // Conta do tipo cartão de crédito: já sugere a forma "Cartão de
+            // crédito" quando o campo ainda está sem escolha.
+            const accountSelect = form.querySelector('[data-account-select]');
+            const paymentSelect = form.querySelector('select[name="payment_method"]');
+            if (accountSelect && paymentSelect) {
+                accountSelect.addEventListener('change', () => {
+                    const option = accountSelect.options[accountSelect.selectedIndex];
+                    if (option?.dataset.card === '1' && paymentSelect.value === '') {
+                        paymentSelect.value = 'cartao_credito';
+                    }
+                });
+            }
         }
     };
 

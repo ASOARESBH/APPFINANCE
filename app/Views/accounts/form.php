@@ -10,6 +10,8 @@ $suggestedName  = $suggestedName ?? '';
 $childrenCount  = (int) ($childrenCount ?? 0);
 $bancoValor     = (string) ($account->bank_name ?? $parentAccount->bank_name ?? '');
 $codigoValor    = (string) ($account->bank_code ?? $parentAccount->bank_code ?? '');
+$cardBrands     = $cardBrands ?? [];
+$tipoAtual      = (string) ($account->account_type ?? $typeSelected ?? 'checking');
 ?>
 <section class="form-intro">
     <a class="back-link" href="/contas">‹ Voltar para contas</a>
@@ -59,10 +61,11 @@ $codigoValor    = (string) ($account->bank_code ?? $parentAccount->bank_code ?? 
         <label class="field">
             <span>Tipo de conta</span>
             <select name="account_type" required data-account-type>
-                <?php foreach (['checking' => 'Conta corrente', 'savings' => 'Conta poupança', 'investment' => 'Conta investimento', 'cash' => 'Carteira / dinheiro', 'other' => 'Outros'] as $key => $label): ?>
-                    <option value="<?= $key ?>" <?= ($account->account_type ?? $typeSelected ?? 'checking') === $key ? 'selected' : '' ?>><?= $label ?></option>
+                <?php foreach (['checking' => 'Conta corrente', 'savings' => 'Conta poupança', 'investment' => 'Conta investimento', 'credit_card' => 'Cartão de crédito', 'cash' => 'Carteira / dinheiro', 'other' => 'Outros'] as $key => $label): ?>
+                    <option value="<?= $key ?>" <?= $tipoAtual === $key ? 'selected' : '' ?>><?= $label ?></option>
                 <?php endforeach; ?>
             </select>
+            <small class="field-hint">Cartão de crédito tem limite, bandeira e vencimento de fatura próprios.</small>
         </label>
 
         <label class="field field-wide">
@@ -87,7 +90,49 @@ $codigoValor    = (string) ($account->bank_code ?? $parentAccount->bank_code ?? 
             <?php endif; ?>
         </label>
 
-        <div class="field field-wide investment-account-fields" data-investment-fields <?= ($account->account_type ?? 'checking') === 'investment' ? '' : 'hidden' ?>>
+        <div class="field field-wide card-account-fields" data-card-fields <?= $tipoAtual === 'credit_card' ? '' : 'hidden' ?>>
+            <div class="form-grid">
+                <label class="field">
+                    <span>Limite do cartão <em>opcional</em></span>
+                    <div class="input-prefix">
+                        <b>R$</b>
+                        <input type="number" name="credit_limit" value="<?= $value('credit_limit') ?>" step="0.01" min="0" placeholder="Ex.: 5000.00" data-card-limit>
+                    </div>
+                </label>
+                <label class="field">
+                    <span>Limite disponível <em>opcional</em></span>
+                    <div class="input-prefix">
+                        <b>R$</b>
+                        <input type="number" name="credit_available" value="<?= $value('credit_available') ?>" step="0.01" min="0" placeholder="Igual ao limite">
+                    </div>
+                    <small class="field-note">Em branco começa igual ao limite. O sistema desconta a fatura atual para mostrar o disponível.</small>
+                </label>
+                <label class="field">
+                    <span>Final do cartão <em>opcional</em></span>
+                    <input type="text" name="card_last4" value="<?= $value('card_last4') ?>" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="1234">
+                    <small class="field-note">Os 4 últimos dígitos, para diferenciar cartões do mesmo banco.</small>
+                </label>
+                <label class="field">
+                    <span>Bandeira <em>opcional</em></span>
+                    <select name="card_brand">
+                        <option value="">Não informada</option>
+                        <?php foreach ($cardBrands as $brandKey => $brandLabel): ?>
+                            <option value="<?= htmlspecialchars((string) $brandKey) ?>" <?= ($account->card_brand ?? '') === $brandKey ? 'selected' : '' ?>><?= htmlspecialchars((string) $brandLabel) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Vencimento da fatura <em>opcional</em></span>
+                    <div class="input-suffix">
+                        <input type="number" name="invoice_due_day" value="<?= $value('invoice_due_day') ?>" min="1" max="31" step="1" placeholder="Ex.: 10">
+                        <b>dia</b>
+                    </div>
+                    <small class="field-note">Dia do mês em que a fatura vence.</small>
+                </label>
+            </div>
+        </div>
+
+        <div class="field field-wide investment-account-fields" data-investment-fields <?= $tipoAtual === 'investment' ? '' : 'hidden' ?>>
             <div class="form-grid">
                 <label class="field">
                     <span>Tipo de investimento <em>opcional</em></span>
@@ -132,12 +177,12 @@ $codigoValor    = (string) ($account->bank_code ?? $parentAccount->bank_code ?? 
             </label>
         <?php endif; ?>
 
-        <label class="field">
+        <label class="field" data-bank-only>
             <span>Agência <em>opcional</em></span>
             <input type="text" name="agency" value="<?= $value('agency') ?>" maxlength="40">
         </label>
 
-        <label class="field">
+        <label class="field" data-bank-only>
             <span>Número da conta <em>opcional</em></span>
             <input type="text" name="account_number" value="<?= $value('account_number') ?>" maxlength="80">
         </label>
@@ -164,9 +209,22 @@ $codigoValor    = (string) ($account->bank_code ?? $parentAccount->bank_code ?? 
 <script>
 (function () {
     var select = document.querySelector('[data-account-type]');
-    var bloco = document.querySelector('[data-investment-fields]');
-    if (!select || !bloco) return;
-    function atualizar() { bloco.hidden = select.value !== 'investment'; }
+    var investimento = document.querySelector('[data-investment-fields]');
+    var cartao = document.querySelector('[data-card-fields]');
+    var saldo = document.querySelector('input[name="initial_balance"]');
+    var camposBanco = document.querySelectorAll('[data-bank-only]');
+    if (!select) return;
+    function atualizar() {
+        var tipo = select.value;
+        if (investimento) investimento.hidden = tipo !== 'investment';
+        if (cartao) cartao.hidden = tipo !== 'credit_card';
+        // Agência e número da conta não fazem sentido no cartão.
+        camposBanco.forEach(function (campo) { campo.hidden = tipo === 'credit_card'; });
+        // Cartao comeca sem saldo: o que existe e limite e fatura, nao dinheiro.
+        if (saldo && tipo === 'credit_card' && (saldo.value === '' || saldo.value === '0.00')) {
+            saldo.value = '0.00';
+        }
+    }
     select.addEventListener('change', atualizar);
     atualizar();
 })();
