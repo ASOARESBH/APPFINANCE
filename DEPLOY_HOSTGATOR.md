@@ -246,13 +246,22 @@ Vá em `https://seu-dominio.com.br/login`.
 4. Para desligar a automação: `AUTO_MIGRATE=false` no `.env`. O sistema volta a mostrar o 503 pedindo a migration manual.
 5. A pasta `storage/cache` precisa ter permissão de escrita (775), como `storage/logs`.
 
+## Rodada 28/11/2026 (4) — fatura do cartão (pagamento total, parcial e rateio)
+1. **Banco**: o sistema aplica sozinho ao abrir a primeira página (a versão do código passou a ser `0010`). Se preferir controlar na mão, importe `database/sql/atualizar_0010_fatura_cartao.sql` no phpMyAdmin (banco `inlaud99_appfinance`) — ele cria as três tabelas do pagamento, o índice `idx_transactions_card_invoice` e **corrige as compras de cartão que foram importadas como "Paga"** (voltam para "Pendente"). É idempotente e pode rodar duas vezes.
+2. Envie os arquivos: `app/Models/{CardInvoice,Account,Transaction}.php`, `app/Controllers/{CardInvoiceController,ImportController,TransactionController}.php`, `app/Core/Schema.php`, `app/Views/transactions/{card_invoice,index}.php`, `routes/web.php`, `public/_atualizar.php`, `public/assets/js/{card-invoice,app}.js`, `public/assets/css/app.css`, `database/migrations/0010_card_invoice_payments.sql`.
+3. Teste em `/lancamentos`: as compras do cartão devem estar **Pendente**, com o botão verde **Pagar fatura**. Clique nele e confira a tela da fatura (em aberto, já pago, limite e compras).
+4. Faça um pagamento parcial: escolha **Outro valor (parcial)**, informe um valor e use **+ Adicionar outra conta** para dividir entre dois bancos (ex.: R$ 300,00 do Nubank + R$ 200,00 do C6). O rodapé precisa mostrar "Rateado = Falta R$ 0,00"; o botão fica bloqueado enquanto não fechar. Ao registrar, os saldos das duas contas caem, o cartão recebe a transferência e as compras mais antigas são abatidas.
+5. Depois pague **a fatura toda**: a tela deve mostrar **Fatura em aberto R$ 0,00**, todas as compras como Pagas e o histórico com as contas de origem.
+6. Em `/lancamentos/importar`, importe a fatura do cartão: as linhas entram **Pendentes**, com vencimento da fatura (compra depois do fechamento cai no mês seguinte) e sem data de pagamento.
+7. Se aparecer 503, abra `/_atualizar.php` e clique em **Aplicar migrations pendentes** (ele lista 0004 a 0010). Nada é apagado.
+
 ## Se a tela mostrar 503 "Banco de dados inconsistente"
 1. Isso significa que o código novo está no ar e falta uma migration (ex.: `payment_methods` da 0007). Nenhum dado foi apagado por isso.
-2. Normalmente o próprio sistema resolve: a primeira página aberta aplica as migrations pendentes e recarrega. Se o 503 insistir, abra `/_atualizar.php` logado como administrador e clique em **Aplicar migrations pendentes** (ou baixe o SQL pendente e importe no phpMyAdmin). Ele detecta 0004 a 0009 e executa só o que falta.
+2. Normalmente o próprio sistema resolve: a primeira página aberta aplica as migrations pendentes e recarrega. Se o 503 insistir, abra `/_atualizar.php` logado como administrador e clique em **Aplicar migrations pendentes** (ou baixe o SQL pendente e importe no phpMyAdmin). Ele detecta 0004 a 0010 e executa só o que falta.
 3. Confira a seção **Seus dados**. Se contas e lançamentos estiverem zerados, o banco foi recriado (uso indevido de `somase_instalacao_completa.sql`): restaure o backup do cPanel antes de continuar.
 4. Enquanto a migration não for aplicada, o sistema segue no ar com o aviso "Banco desatualizado" no topo e as formas de pagamento antigas.
 ## Arquivo único do MySQL (recomendado)
-`database/sql/somase_mysql_unico.sql` serve para banco novo **e** para banco com dados. Ele não tem `DROP`, `TRUNCATE` nem `DELETE`: cria as tabelas que faltarem, aplica as migrations 0004 a 0009, carrega perfis, permissões, bancos, categorias e centros padrão, e só cria o `admin@example.com` se ele ainda não existir. Pode ser importado quantas vezes quiser.
+`database/sql/somase_mysql_unico.sql` serve para banco novo **e** para banco com dados. Ele não tem `DROP`, `TRUNCATE` nem `DELETE`: cria as tabelas que faltarem, aplica as migrations 0004 a 0010, carrega perfis, permissões, bancos, categorias e centros padrão, e só cria o `admin@example.com` se ele ainda não existir. Pode ser importado quantas vezes quiser.
 1. No phpMyAdmin, selecione o banco `inlaud99_appfinance`.
 2. Aba **Importar** → escolha `somase_mysql_unico.sql` → **Executar**.
 3. Confira o resultado das consultas finais: 23 tabelas, 9 formas de pagamento, 14 tipos de investimento e a contagem dos seus lançamentos.

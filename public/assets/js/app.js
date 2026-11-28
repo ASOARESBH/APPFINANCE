@@ -319,6 +319,7 @@
         const detailEl = bar.querySelector('[data-selection-detail]');
         const labelEl = bar.querySelector('[data-selection-label]');
         const clear = bar.querySelector('[data-selection-clear]');
+        const invoiceLink = bar.querySelector('[data-selection-invoice]');
         const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
         const update = () => {
@@ -346,6 +347,17 @@
                 if (despesas > 0) partes.push(`${money.format(despesas)} em despesas`);
                 if (transferencias > 0) partes.push(`${transferencias} ${transferencias === 1 ? 'transferência' : 'transferências'} fora da soma`);
                 detailEl.textContent = partes.join(' · ');
+            }
+            // Selecionou só compras de um mesmo cartão? Oferece pagar a fatura.
+            if (invoiceLink) {
+                const cartoes = new Set(selected.filter((box) => box.dataset.card === '1').map((box) => box.dataset.account));
+                const soCartao = selected.length > 0 && selected.every((box) => box.dataset.card === '1') && cartoes.size === 1;
+                invoiceLink.hidden = !soCartao;
+                if (soCartao) {
+                    const conta = Array.from(cartoes)[0];
+                    const ids = selected.map((box) => box.dataset.id).filter(Boolean);
+                    invoiceLink.href = `/cartoes/${conta}/fatura` + (ids.length ? `?${ids.map((id) => `ids[]=${id}`).join('&')}` : '');
+                }
             }
             bar.hidden = selected.length === 0;
             boxes.forEach((box) => box.closest('tr')?.classList.toggle('is-selected', box.checked));

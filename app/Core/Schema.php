@@ -84,6 +84,11 @@ class Schema
                 'accounts' => ['credit_limit', 'credit_available', 'card_last4', 'card_brand', 'invoice_due_day'],
             ],
         ],
+        [
+            'file'  => '0010_card_invoice_payments.sql',
+            'label' => '0010 (pagamento de fatura do cartão)',
+            'tables' => ['card_invoice_payments', 'card_invoice_payment_items', 'card_invoice_payment_sources'],
+        ],
     ];
 
     /** Nome do arquivo da migration que criou a tabela (para a tela de erro). */
@@ -94,6 +99,9 @@ class Schema
         'auth_attempts'      => '0004_user_registration.sql',
         'banks'              => '0005_banks.sql',
         'import_rules'       => '0009_credit_cards.sql',
+        'card_invoice_payments'        => '0010_card_invoice_payments.sql',
+        'card_invoice_payment_items'   => '0010_card_invoice_payments.sql',
+        'card_invoice_payment_sources' => '0010_card_invoice_payments.sql',
     ];
 
     /** Lista de migrations conhecidas (arquivo + rotulo). */

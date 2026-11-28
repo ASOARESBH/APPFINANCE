@@ -173,7 +173,13 @@ class ImportController extends Controller
                     ? $this->invoiceDueDate($data, $conta->invoice_due_day ?? null)
                     : $data;
 
-                $status = $tipo === 'income' ? 'received' : 'paid';
+                // Compra no cartão NÃO nasce paga: a fatura só é liquidada
+                // quando o usuário paga (total ou parcial) pela tela da fatura.
+                // Extrato bancário continua entrando como já liquidado.
+                $status = $ehCartao
+                    ? 'pending'
+                    : ($tipo === 'income' ? 'received' : 'paid');
+                $pagamento = $ehCartao ? null : $data;
                 $id = $servico->createTransaction($userId, [
                     'type' => $tipo,
                     'description' => (string) ($row['description'] ?? 'Lançamento importado'),
@@ -183,7 +189,7 @@ class ImportController extends Controller
                     'cost_center_id' => $centroId,
                     'transaction_date' => $data,
                     'due_date' => $vencimento,
-                    'payment_date' => $data,
+                    'payment_date' => $pagamento,
                     'status' => $status,
                     'payment_method' => $metodo,
                     'notes' => 'Importado de extrato em ' . date('d/m/Y H:i'),
@@ -221,9 +227,13 @@ class ImportController extends Controller
     }
 
     /**
-     * Vencimento da fatura para uma compra no cartao: usa o dia configurado
-     * no cartao e, quando a compra acontece depois desse dia, joga para a
-     * fatura seguinte. Sem dia configurado, mantem a data da compra.
+     * Vencimento da fatura para uma compra no cartao.
+     *
+     * A compra entra na fatura que ainda vai FECHAR. O fechamento fica 7 dias
+     * antes do vencimento, entao compra depois do fechamento cai na fatura do
+     * mes seguinte: compra em 05/11 com vencimento dia 10 fecha em 03/11 e
+     * vence em 10/12 (e nao em 10/11). Sem dia configurado, mantem a data
+     * da compra.
      */
     private function invoiceDueDate(string $data, mixed $diaFatura): string
     {
@@ -238,7 +248,8 @@ class ImportController extends Controller
         }
 
         $vencimento = $this->dateWithDay((int) $compra->format('Y'), (int) $compra->format('n'), $dia);
-        if ($vencimento < $compra) {
+        $fechamento = $vencimento->modify('-7 days');
+        if ($compra > $fechamento) {
             $proximo = $compra->modify('first day of next month');
             $vencimento = $this->dateWithDay((int) $proximo->format('Y'), (int) $proximo->format('n'), $dia);
         }

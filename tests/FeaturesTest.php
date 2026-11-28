@@ -193,7 +193,7 @@ check(class_exists(Migrator::class), 'existe o motor de migrations (App\Core\Mig
 check(method_exists(Migrator::class, 'autoApply'), 'Migrator::autoApply existe');
 check(method_exists(Migrator::class, 'applyPending'), 'Migrator::applyPending existe');
 check(method_exists(Migrator::class, 'pendingSql'), 'Migrator::pendingSql existe');
-check(Schema::version() === '0009', 'versao de schema esperada pelo codigo', '0009', Schema::version());
+check(Schema::version() === '0010', 'versao de schema esperada pelo codigo', '0010', Schema::version());
 check(method_exists(Schema::class, 'boot'), 'Schema::boot existe');
 check(method_exists(Schema::class, 'markBootCache'), 'Schema::markBootCache existe');
 
@@ -208,6 +208,7 @@ $atualizador = (string) file_get_contents(__DIR__ . '/../public/_atualizar.php')
 check(str_contains($atualizador, "isset(\$_GET['sql'])"), 'atualizador baixa o SQL pendente (?sql=1)');
 check(str_contains($atualizador, 'Atualização automática'), 'atualizador mostra o estado da automacao');
 check(str_contains($atualizador, "'0009_credit_cards.sql' => ["), 'atualizador conhece a migration 0009');
+check(str_contains($atualizador, "'0010_card_invoice_payments.sql' => ["), 'atualizador conhece a migration 0010');
 
 grupo('SQL avulso da 0009 (para phpMyAdmin)');
 $sqlAvulso = __DIR__ . '/../database/sql/atualizar_0009_cartao.sql';
@@ -220,6 +221,50 @@ check(substr_count($conteudoSql, 'PREPARE stmt FROM @sql') === 6, 'SQL avulso pr
 check(str_contains($conteudoSql, 'information_schema.COLUMNS'), 'SQL avulso confere o information_schema antes de alterar');
 check(str_contains($conteudoSql, 'estruturas_0009'), 'SQL avulso termina com a consulta de conferencia');
 check(Migrator::pendingSql() === '' || str_contains(Migrator::pendingSql(), 'SOMASE'), 'pendingSql devolve vazio ou o SQL das pendencias');
+
+/* ------------------------------------------------------------------
+ | Fatura do cartao: pagamento total, parcial e rateio entre contas
+ | ---------------------------------------------------------------- */
+grupo('Fatura do cartao (pagamento total, parcial e rateio)');
+check(class_exists(\App\Models\CardInvoice::class), 'existe o modelo App\Models\CardInvoice');
+foreach (['openItems', 'openTotal', 'openByCard', 'paidTotal', 'history', 'pay'] as $metodo) {
+    check(method_exists(\App\Models\CardInvoice::class, $metodo), 'CardInvoice::' . $metodo . ' existe');
+}
+$migracao = __DIR__ . '/../database/migrations/0010_card_invoice_payments.sql';
+check(is_file($migracao), 'migration 0010_card_invoice_payments.sql existe');
+$conteudoMigracao = is_file($migracao) ? (string) file_get_contents($migracao) : '';
+foreach (['card_invoice_payments', 'card_invoice_payment_items', 'card_invoice_payment_sources', 'idx_transactions_card_invoice'] as $pedaco) {
+    check(str_contains($conteudoMigracao, $pedaco), 'migration 0010 cria ' . $pedaco);
+}
+check(str_contains($conteudoMigracao, 'BIGINT UNSIGNED'), 'migration 0010 usa BIGINT no transaction_id (igual a transactions.id)');
+check(str_contains($conteudoMigracao, 'IF NOT EXISTS'), 'migration 0010 e idempotente (IF NOT EXISTS)');
+$sqlFatura = __DIR__ . '/../database/sql/atualizar_0010_fatura_cartao.sql';
+check(is_file($sqlFatura), 'arquivo database/sql/atualizar_0010_fatura_cartao.sql existe');
+$conteudoFatura = is_file($sqlFatura) ? (string) file_get_contents($sqlFatura) : '';
+foreach (['card_invoice_payments', 'card_invoice_payment_items', 'card_invoice_payment_sources', 'idx_transactions_card_invoice', "SET t.status = 'pending'"] as $pedaco) {
+    check(str_contains($conteudoFatura, $pedaco), 'SQL avulso da 0010 contem ' . $pedaco);
+}
+check(str_contains($conteudoFatura, 'tabelas_0010'), 'SQL avulso da 0010 termina com a conferencia');
+check(str_contains($conteudoFatura, 'NOT EXISTS (SELECT 1 FROM `card_invoice_payment_items`'), 'SQL avulso nao mexe em compra ja abatida por pagamento');
+$rotas = (string) file_get_contents(__DIR__ . '/../routes/web.php');
+check(str_contains($rotas, "/cartoes/{id}/fatura"), 'rota GET /cartoes/{id}/fatura registrada');
+check(str_contains($rotas, "/cartoes/{id}/fatura/pagar"), 'rota POST /cartoes/{id}/fatura/pagar registrada');
+check(class_exists(\App\Controllers\CardInvoiceController::class), 'existe o CardInvoiceController');
+check(is_file(__DIR__ . '/../app/Views/transactions/card_invoice.php'), 'tela da fatura existe');
+$jsFatura = (string) file_get_contents(__DIR__ . '/../public/assets/js/card-invoice.js');
+foreach (['data-invoice-mode', 'allocations[', 'data-invoice-allocated'] as $pedaco) {
+    check(str_contains($jsFatura, $pedaco), 'JS da fatura trata ' . $pedaco);
+}
+$css = (string) file_get_contents(__DIR__ . '/../public/assets/css/app.css');
+check(str_contains($css, '.invoice-summary'), 'CSS da fatura presente (invoice-summary)');
+$importador = (string) file_get_contents(__DIR__ . '/../app/Controllers/ImportController.php');
+check(str_contains($importador, "? 'pending'"), 'importacao de cartao grava status pendente');
+check(str_contains($importador, "? null : \$data"), 'importacao de cartao nao grava data de pagamento');
+check(str_contains($importador, "'-7 days'"), 'vencimento da fatura respeita o fechamento (7 dias antes)');
+$indexTxs = (string) file_get_contents(__DIR__ . '/../app/Views/transactions/index.php');
+check(str_contains($indexTxs, 'pay-card'), 'lista de lancamentos tem o link Pagar fatura para cartao');
+$modeloTx = (string) file_get_contents(__DIR__ . '/../app/Models/Transaction.php');
+check(substr_count($modeloTx, 'a.account_type AS account_type') >= 3, 'consultas de lancamento trazem o tipo da conta', 3, substr_count($modeloTx, 'a.account_type AS account_type'));
 
 /* ------------------------------------------------------------------
  | Resultado

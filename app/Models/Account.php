@@ -98,13 +98,25 @@ class Account extends Model
         foreach ($contas as $conta) {
             $nomes[(int) $conta->id] = (string) $conta->name;
         }
+        // Fatura em aberto por cartão: compras ainda não liquidadas (migration
+        // 0010). Uma consulta só para todos os cartões; quando o banco ainda
+        // não tem as tabelas de pagamento, cai no saldo do cartão.
+        $abertas = [];
+        foreach ($contas as $conta) {
+            if (($conta->account_type ?? '') === 'credit_card') {
+                $abertas = (new CardInvoice())->openByCard($userId);
+                break;
+            }
+        }
         foreach ($contas as $conta) {
             $pai = (int) ($conta->parent_id ?? 0);
             $conta->display_name = $pai > 0 && isset($nomes[$pai]) ? '↳ ' . $conta->name : (string) $conta->name;
             $conta->parent_name  = $pai > 0 ? ($nomes[$pai] ?? null) : null;
             $conta->is_card     = ($conta->account_type ?? '') === 'credit_card';
             $conta->type_label  = self::typeLabel($conta->account_type ?? null);
-            $conta->card_used   = $conta->is_card ? self::cardUsed($conta) : null;
+            $conta->card_used   = $conta->is_card
+                ? (float) ($abertas[(int) $conta->id] ?? self::cardUsed($conta))
+                : null;
             $conta->card_available = $conta->is_card ? self::cardAvailable($conta) : null;
         }
 

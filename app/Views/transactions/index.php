@@ -109,6 +109,7 @@ $rotuloPeriodo = $padraoDebitos ? 'Débitos de ' . $mesAtual : ($periodoAtivo ? 
         <span class="selection-count"><b data-selection-count>0</b> <span data-selection-label>selecionados</span></span>
         <strong class="selection-total" data-selection-total>R$ 0,00</strong>
         <span class="selection-detail" data-selection-detail></span>
+        <a class="selection-action" href="#" data-selection-invoice hidden>Pagar fatura do cartão</a>
         <button type="button" class="selection-clear" data-selection-clear>Limpar seleção</button>
     </div>
     <?php if (!$transactions): ?>
@@ -140,11 +141,13 @@ $rotuloPeriodo = $padraoDebitos ? 'Débitos de ' . $mesAtual : ($periodoAtivo ? 
                             $vencimentoNota = 'em ' . $dias . ' dia' . ($dias === 1 ? '' : 's');
                         }
                     }
-                    $podeBaixar = $item->type !== 'transfer' && $emAberto;
+                    $ehCartao = ($item->account_type ?? '') === 'credit_card';
+                    $podeBaixar = $item->type !== 'transfer' && $emAberto && !$ehCartao;
                     $jaBaixado = $item->type !== 'transfer' && in_array($item->status, ['paid', 'received'], true);
+                    $faturaUrl = '/cartoes/' . (int) $item->account_id . '/fatura?ids[]=' . (int) $item->id;
                     ?>
                     <tr>
-                        <td class="select-cell"><input type="checkbox" data-row-select data-amount="<?= htmlspecialchars((string) $item->amount) ?>" data-type="<?= htmlspecialchars($item->type) ?>" data-description="<?= htmlspecialchars($item->description) ?>" aria-label="Selecionar <?= htmlspecialchars($item->description) ?>"></td>
+                        <td class="select-cell"><input type="checkbox" data-row-select data-amount="<?= htmlspecialchars((string) $item->amount) ?>" data-type="<?= htmlspecialchars($item->type) ?>" data-description="<?= htmlspecialchars($item->description) ?>" data-id="<?= (int) $item->id ?>" data-account="<?= (int) $item->account_id ?>" data-card="<?= ($item->account_type ?? '') === 'credit_card' ? '1' : '0' ?>" aria-label="Selecionar <?= htmlspecialchars($item->description) ?>"></td>
                         <td data-label="Data"><?= date('d/m/Y', strtotime($item->transaction_date)) ?></td>
                         <td data-label="Vencimento" class="due-cell <?= $vencimentoClasse ?>">
                             <?php if ($vencimento): ?>
@@ -168,7 +171,12 @@ $rotuloPeriodo = $padraoDebitos ? 'Débitos de ' . $mesAtual : ($periodoAtivo ? 
                         <td data-label="Status"><span class="status-badge status-<?= htmlspecialchars($item->status) ?>"><?= htmlspecialchars($statusLabels[$item->status] ?? $item->status) ?></span></td>
                         <td data-label="Valor" class="align-right amount <?= $item->type === 'income' ? 'positive' : ($item->type === 'expense' ? 'negative' : '') ?>"><?= $item->type === 'income' ? '+' : ($item->type === 'expense' ? '-' : '') ?><?= $money($item->amount) ?></td>
                         <td class="row-actions">
-                            <?php if ($podeBaixar): ?>
+                            <?php if ($ehCartao && $emAberto): ?>
+                                <a class="pay-button pay-card" href="<?= htmlspecialchars($faturaUrl) ?>" title="Pagar a fatura do cartão (total ou parcial)" aria-label="Pagar fatura do cartão">
+                                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg>
+                                    <span>Pagar fatura</span>
+                                </a>
+                            <?php elseif ($podeBaixar): ?>
                                 <form method="post" action="/lancamentos/<?= (int) $item->id ?>/status" class="pay-form">
                                     <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'] ?? '') ?>">
                                     <input type="hidden" name="status" value="<?= $item->type === 'income' ? 'received' : 'paid' ?>">
@@ -184,6 +192,7 @@ $rotuloPeriodo = $padraoDebitos ? 'Débitos de ' . $mesAtual : ($periodoAtivo ? 
                             <details class="action-menu"><summary aria-label="Mais ações" title="Mais ações">•••</summary><div class="action-popover">
                                 <a class="action-item" href="/lancamentos/<?= (int) $item->id ?>/editar">Editar</a>
                                 <form method="post" action="/lancamentos/<?= (int) $item->id ?>/duplicar"><input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'] ?? '') ?>"><button type="submit">Duplicar</button></form>
+                                <?php if ($ehCartao && $emAberto): ?><a class="action-item" href="<?= htmlspecialchars($faturaUrl) ?>">Pagar fatura do cartão</a><?php endif; ?>
                                 <?php if ($podeBaixar): ?><form method="post" action="/lancamentos/<?= (int) $item->id ?>/status"><input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'] ?? '') ?>"><input type="hidden" name="status" value="<?= $item->type === 'income' ? 'received' : 'paid' ?>"><input type="hidden" name="return_to" value="<?= $returnTo ?>"><button type="submit">Marcar como <?= $item->type === 'income' ? 'recebida' : 'paga' ?></button></form><?php endif; ?>
                                 <form method="post" action="/lancamentos/<?= (int) $item->id ?>/excluir" data-confirm="Excluir este lançamento?"><input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'] ?? '') ?>"><button type="submit" class="danger-text">Excluir</button></form>
                             </div></details>

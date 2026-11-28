@@ -990,6 +990,55 @@ CREATE TABLE IF NOT EXISTS `import_rules` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- ============================================================
+-- 0010_card_invoice_payments.sql — incluída integralmente (idempotente)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `card_invoice_payments` (
+    `id`              INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `user_id`         INT UNSIGNED NOT NULL,
+    `card_account_id` INT UNSIGNED NOT NULL,
+    `paid_on`         DATE NOT NULL,
+    `amount`          DECIMAL(15,2) NOT NULL,
+    `note`            VARCHAR(255) NULL,
+    `created_at`      TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`      TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_card_payments_user` (`user_id`),
+    KEY `idx_card_payments_card` (`card_account_id`, `paid_on`),
+    CONSTRAINT `fk_card_payments_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_card_payments_account` FOREIGN KEY (`card_account_id`) REFERENCES `accounts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS `card_invoice_payment_items` (
+    `id`             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `payment_id`     INT UNSIGNED NOT NULL,
+    `transaction_id` BIGINT UNSIGNED NOT NULL,
+    `amount`         DECIMAL(15,2) NOT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_card_payment_item` (`payment_id`, `transaction_id`),
+    KEY `idx_card_payment_items_tx` (`transaction_id`),
+    CONSTRAINT `fk_card_payment_items_payment` FOREIGN KEY (`payment_id`) REFERENCES `card_invoice_payments` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_card_payment_items_tx` FOREIGN KEY (`transaction_id`) REFERENCES `transactions` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS `card_invoice_payment_sources` (
+    `id`               INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `payment_id`       INT UNSIGNED NOT NULL,
+    `account_id`       INT UNSIGNED NOT NULL,
+    `amount`           DECIMAL(15,2) NOT NULL,
+    `transaction_id`   BIGINT UNSIGNED NULL,
+    `transfer_id`      VARCHAR(64) NULL,
+    PRIMARY KEY (`id`),
+    KEY `idx_card_payment_sources_payment` (`payment_id`),
+    CONSTRAINT `fk_card_payment_sources_payment` FOREIGN KEY (`payment_id`) REFERENCES `card_invoice_payments` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_card_payment_sources_account` FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+SET @has := (SELECT COUNT(*) FROM information_schema.STATISTICS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'transactions'
+               AND INDEX_NAME = 'idx_transactions_card_invoice');
+SET @sql := IF(@has = 0,
+    'ALTER TABLE `transactions` ADD INDEX `idx_transactions_card_invoice` (`account_id`, `type`, `status`)',
+    'DO 0');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- ============================================================
 -- VERIFICACAO FINAL — esperado: 1 em cada coluna abaixo
 -- ============================================================
 SELECT

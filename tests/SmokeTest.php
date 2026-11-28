@@ -83,6 +83,37 @@ try {
     check(abs(((float) $summary->income - (float) $base->receitas) - 2500.00) < 0.01, 'dashboard soma receitas recebidas');
     check(abs(((float) $summary->expense - (float) $base->despesas) - 400.00) < 0.01, 'dashboard soma apenas despesas pagas');
     check((int) $pdo->query("SELECT COUNT(*) FROM transactions WHERE user_id = {$userId} AND type = 'transfer' AND description LIKE " . $pdo->quote($label . '%'))->fetchColumn() === 2, 'transferência cria dois lançamentos internos');
+    // --- Cartão de crédito: compra pendente, fatura e pagamento com rateio ---
+    $cartaoId = (new Account())->create($userId, [
+        'name' => $label . ' Cartão', 'bank_name' => 'Teste Local', 'account_type' => 'credit_card',
+        'agency' => null, 'account_number' => null, 'credit_limit' => 5000.00,
+        'initial_balance' => 0.00, 'initial_date' => date('Y-m-d'), 'status' => 'active', 'notes' => null,
+    ]);
+    $accountIds[] = $cartaoId;
+    $fatura = new \App\Models\CardInvoice();
+    $compras = [];
+    foreach ([['Compra 1', '120.00'], ['Compra 2', '80.00']] as $indice => [$nomeCompra, $valorCompra]) {
+        $compras[] = $finance->createTransaction($userId, [
+            'type' => 'expense', 'description' => $label . ' ' . $nomeCompra, 'amount' => $valorCompra,
+            'account_id' => $cartaoId, 'transaction_date' => date('Y-m-d', strtotime('-' . (10 - $indice * 5) . ' days')),
+            'due_date' => date('Y-m-10', strtotime('+1 month')), 'status' => 'pending', 'frequency' => 'none',
+            'payment_method' => 'cartao_credito',
+        ]);
+    }
+    check(abs($fatura->openTotal($userId, $cartaoId) - 200.00) < 0.01, 'fatura em aberto soma as compras pendentes do cartão');
+    $saldoAntes = (float) $account->findForUser($accountIds[0], $userId)->current_balance;
+    $pagamento = $fatura->pay($userId, $cartaoId, [
+        'paid_on' => date('Y-m-d'), 'mode' => 'amount', 'amount' => '50,00',
+        'allocations' => [$accountIds[0] => '30,00', $accountIds[1] => '20,00'],
+    ]);
+    check(abs($pagamento['remaining'] - 150.00) < 0.01, 'pagamento parcial deixa o restante da fatura em aberto');
+    check($pagamento['transfers'] === 2, 'pagamento com duas contas gera duas transferências');
+    check(abs((float) $account->findForUser($accountIds[0], $userId)->current_balance - ($saldoAntes - 30.00)) < 0.01, 'conta de origem 1 é debitada no pagamento da fatura');
+    $primeiraCompra = (new Transaction())->findForUser($compras[0], $userId);
+    check($primeiraCompra->status === 'pending', 'compra abatida em parte continua pendente');
+    $fatura->pay($userId, $cartaoId, ['paid_on' => date('Y-m-d'), 'mode' => 'total', 'allocations' => [$accountIds[0] => '150,00']]);
+    check(abs($fatura->openTotal($userId, $cartaoId)) < 0.01, 'pagamento total zera a fatura do cartão');
+    check((new Transaction())->findForUser($compras[0], $userId)->status === 'paid', 'compra fica paga quando a fatura é quitada');
     echo "SMOKE TEST PASSOU\n";
 } finally {
     $placeholders = implode(',', array_fill(0, count($accountIds), '?'));

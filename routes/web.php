@@ -69,6 +69,8 @@ Router::group([
     Router::post('/lancamentos/{id}/excluir', 'TransactionController@destroy');
     Router::post('/lancamentos/{id}/duplicar', 'TransactionController@duplicate');
     Router::post('/lancamentos/{id}/status', 'TransactionController@status');
+    Router::get('/cartoes/{id}/fatura', 'CardInvoiceController@show');
+    Router::post('/cartoes/{id}/fatura/pagar', 'CardInvoiceController@pay');
     Router::get('/transferencias/nova', 'TransactionController@transferForm');
     Router::post('/transferencias', 'TransactionController@transfer');
 

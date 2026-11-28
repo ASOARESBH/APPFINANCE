@@ -52,7 +52,8 @@ class Transaction extends Model
         $params['limit'] = $perPage;
         $params['offset'] = ($page - 1) * $perPage;
         $stmt = $this->pdo->prepare(
-            "SELECT t.*, a.name AS account_name, c.name AS category_name, cc.name AS cost_center_name, cc.kind AS cost_center_kind
+            "SELECT t.*, a.name AS account_name, a.account_type AS account_type,
+                    c.name AS category_name, cc.name AS cost_center_name, cc.kind AS cost_center_kind
              FROM transactions t
              JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
              LEFT JOIN categories c ON c.id = t.category_id
@@ -72,7 +73,8 @@ class Transaction extends Model
     {
         [$where, $params] = $this->filters($userId, $filters);
         $stmt = $this->pdo->prepare(
-            "SELECT t.*, a.name AS account_name, c.name AS category_name, cc.name AS cost_center_name, cc.kind AS cost_center_kind
+            "SELECT t.*, a.name AS account_name, a.account_type AS account_type,
+                    c.name AS category_name, cc.name AS cost_center_name, cc.kind AS cost_center_kind
              FROM transactions t
              JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
              LEFT JOIN categories c ON c.id = t.category_id
@@ -97,7 +99,8 @@ class Transaction extends Model
     public function findForUser(int $id, int $userId): ?object
     {
         $stmt = $this->pdo->prepare(
-            'SELECT t.*, a.name AS account_name, c.name AS category_name, cc.name AS cost_center_name, cc.kind AS cost_center_kind
+            'SELECT t.*, a.name AS account_name, a.account_type AS account_type,
+                    c.name AS category_name, cc.name AS cost_center_name, cc.kind AS cost_center_kind
              FROM transactions t
              JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
              LEFT JOIN categories c ON c.id = t.category_id

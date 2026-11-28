@@ -259,6 +259,22 @@ Esta rodada adiciona três frentes que conversam entre si:
 - **Ordem obrigatória**: 1) importar a migration no MySQL de produção; 2) enviar os arquivos; 3) conferir permissão de escrita em `storage/uploads`.
 - Versão PostgreSQL regenerada por `python3 tools/build_postgres_sql.py --validar` (o gerador entende o padrão `information_schema` + `PREPARE`, `MODIFY COLUMN` de ENUM e gera `ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS` e `DROP CONSTRAINT IF EXISTS`).
 
+### 8. Fatura do cartão: pagamento total, parcial e rateio entre contas (migration 0010)
+- **Compra no cartão nasce pendente.** A importação de fatura grava `status = 'pending'` e `payment_date = NULL`; o vencimento continua sendo o da fatura (compra depois do fechamento cai no mês seguinte — compra em 05/11 com vencimento dia 10 vence em 10/12). Extrato de conta bancária continua entrando como `paid`/`received`.
+- **A fatura é o que falta pagar**, não o saldo da conta: soma de `valor da compra − o que já foi abatido` (`card_invoice_payment_items`). Em `/contas`, o campo de fatura e o limite disponível passam a usar esse valor.
+- **Tela da fatura**: `/cartoes/{id}/fatura`, aberta pelo botão **Pagar fatura** em cada compra de cartão na lista de lançamentos, pelo menu ••• ou pela barra de seleção (quando todas as linhas marcadas são do mesmo cartão). Mostra fatura em aberto, já pago, limite, compras com checkbox, histórico de pagamentos.
+- **Três modos de pagamento**: fatura toda; somente as compras marcadas; ou **outro valor (parcial)**. O valor abate sempre as compras **mais antigas primeiro** e a compra só vira `paid` quando a soma dos abatimentos fecha o valor dela.
+- **Rateio entre contas**: cada pagamento pode sair de uma ou várias contas (ex.: metade no Nubank, metade no C6). O sistema exige que a soma do rateio feche com o valor pago, gera **uma transferência por conta de origem** (`type = 'transfer'`, com `transfer_id` comum e entrada no cartão), grava o movimento negativo em cada conta e registra as tabelas `card_invoice_payments`, `card_invoice_payment_items` e `card_invoice_payment_sources`. Não vira receita nem despesa nova.
+- **Baixa direta bloqueada**: marcar uma compra de cartão como paga em `/lancamentos` redireciona para a fatura, porque a quitação depende do valor e da(s) conta(s) de origem.
+- **Correção dos dados antigos**: `database/sql/atualizar_0010_fatura_cartao.sql` cria as três tabelas + índice e devolve para `pending` as compras de cartão que estavam `paid` **sem nenhum abatimento registrado** (as importadas erradas na rodada anterior). É idempotente.
+
+### Testes da fatura
+```
+php tests/CardInvoiceTest.php    # 17 verificações com banco (cria e apaga os próprios dados)
+php tests/FeaturesTest.php       # 114 verificações, sem banco
+php tests/SmokeTest.php          # inclui compra pendente, pagamento parcial com 2 contas e fatura zerada
+```
+
 ### Novas variáveis de ambiente
 ```
 ATTACHMENT_MAX_MB=10
@@ -274,11 +290,11 @@ bash tools/validar_tudo.sh       # PHP, JS, paridade SQL e smoke test
 
 ## Atualização automática do banco (28/11/2026 — rodada 3)
 Antes era preciso importar o SQL a cada envio de arquivos. Agora o próprio sistema atualiza o banco.
-- **Na entrada**: `public/index.php` chama `Schema::boot()`. Se o código está na versão `0009` e o banco ainda está na `0008`, as migrations pendentes são aplicadas antes de renderizar a página. O resultado fica em `storage/cache/schema.json`, então a verificação custa apenas ler um arquivo nas visitas seguintes (rechecagem a cada 30 minutos e sempre que a versão de schema muda).
+- **Na entrada**: `public/index.php` chama `Schema::boot()`. Se o código está na versão `0010` e o banco ainda está na `0009`, as migrations pendentes são aplicadas antes de renderizar a página. O resultado fica em `storage/cache/schema.json`, então a verificação custa apenas ler um arquivo nas visitas seguintes (rechecagem a cada 30 minutos e sempre que a versão de schema muda).
 - **No erro**: se alguma consulta falhar por coluna/tabela inexistente, o `ErrorHandler` chama `Migrator::autoApply()`, aplica o que falta e recarrega a mesma URL uma única vez (`?_mig=1` evita laço). O 503 "Banco de dados precisa ser atualizado" só aparece quando a aplicação automática realmente não consegue resolver.
 - **Sem corrida**: a aplicação usa `GET_LOCK('somase_migrate')` do MySQL, então dois acessos simultâneos não executam a migration duas vezes. Se uma tentativa falhar, há um intervalo de 60 segundos antes de tentar de novo.
 - **Como desligar**: `AUTO_MIGRATE=false` no `.env`. Nesse modo voltam o fluxo manual e o aviso de banco desatualizado.
-- **SQL avulso**: `database/sql/atualizar_0009_cartao.sql` resolve o erro atual em um único arquivo (colunas do cartão + `import_rules`), idempotente e seguro para rodar duas vezes. É o mesmo conteúdo de `/_atualizar.php?sql=1`, que baixa o SQL das migrations pendentes na hora.
+- **SQL avulso**: `database/sql/atualizar_0010_fatura_cartao.sql` resolve o banco atrasado em um único arquivo (tabelas do pagamento de fatura + índice + correção das compras de cartão importadas como pagas), idempotente e seguro para rodar duas vezes. É o mesmo conteúdo de `/_atualizar.php?sql=1`, que baixa o SQL das migrations pendentes na hora.
 - **Painel**: `/_atualizar.php` ganhou o bloco **Atualização automática** (ligada/desligada, última tentativa, arquivos aplicados e erros) e o link **Baixar o SQL pendente**.
 
 ### Quando uma migration nova for criada
@@ -291,7 +307,7 @@ Antes era preciso importar o SQL a cada envio de arquivos. Agora o próprio sist
 
 Se aparecer `Table '...payment_methods' doesn't exist` (ou qualquer tabela/coluna da 0006/0007), o código novo chegou ao servidor antes da migration. **Os dados existentes não são afetados**: falta apenas a estrutura nova.
 
-1. A partir desta versão a maior parte dos casos se resolve sozinha: a primeira página aberta aplica as migrations pendentes e recarrega. Se ainda aparecer o 503, abra `/_atualizar.php` logado como administrador (ou informe o `APP_SECRET`). A tela lista as migrations 0004 a 0009 com o status de cada uma e o que exatamente falta.
+1. A partir desta versão a maior parte dos casos se resolve sozinha: a primeira página aberta aplica as migrations pendentes e recarrega. Se ainda aparecer o 503, abra `/_atualizar.php` logado como administrador (ou informe o `APP_SECRET`). A tela lista as migrations 0004 a 0010 com o status de cada uma e o que exatamente falta.
 2. Clique em **Aplicar migrations pendentes** — ou use **Baixar o SQL pendente** e importe o arquivo no phpMyAdmin. O atualizador executa somente o que está faltando, na ordem correta, sem apagar nada.
 3. Confira a seção **Seus dados**: ela mostra a contagem de usuários, contas, lançamentos, centros de custo, investimentos e catálogos. Se `transactions` e `accounts` estiverem zerados, o banco foi recriado — nesse caso, restaure o backup mais recente pelo cPanel (Arquivos → Backup) e depois aplique a migration.
 

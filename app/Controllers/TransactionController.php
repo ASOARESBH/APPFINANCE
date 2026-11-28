@@ -134,6 +134,16 @@ class TransactionController extends Controller
     {
         try {
             $id = FinanceInput::intId($id, 'Lançamento', true);
+            // Compra de cartão não é baixada por aqui: a fatura é liquidada na
+            // tela do cartão (total, parcial ou compras marcadas), porque o
+            // pagamento pode sair de mais de uma conta.
+            $lancamento = (new Transaction())->findForUser($id, $this->userId());
+            if ($lancamento
+                && ($lancamento->account_type ?? '') === 'credit_card'
+                && (string) ($_POST['status'] ?? '') === 'paid') {
+                $this->flash('warning', 'Compra de cartão é quitada na fatura: escolha o valor e de qual conta sai o pagamento.');
+                $this->redirect('/cartoes/' . (int) $lancamento->account_id . '/fatura?ids[]=' . $id);
+            }
             (new FinanceService())->updateStatus($this->userId(), $id, (string) ($_POST['status'] ?? ''));
             AuditLogger::log('status', 'transaction', $id, ['status' => $_POST['status'] ?? null]);
             $this->flash('success', 'Status atualizado.');
