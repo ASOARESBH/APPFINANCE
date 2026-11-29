@@ -4,8 +4,10 @@ namespace App\Controllers;
 use App\Core\Auth;
 use App\Core\Audit\AuditLogger;
 use App\Core\Controller;
+use App\Core\Diagnostics;
 use App\Models\Category;
 use App\Models\CostCenter;
+use App\Services\CepService;
 use App\Support\FinanceInput;
 use Throwable;
 
@@ -22,12 +24,19 @@ class CatalogController extends Controller
 
     public function categoryStore(): void
     {
+        $codigo = Diagnostics::inicio('categoria.cadastro', [
+            'user_id' => $this->userId(), 'payload' => Diagnostics::payload($_POST),
+        ]);
         try {
             $data = $this->categoryInput($_POST);
             $id = (new Category())->create($this->userId(), $data);
             AuditLogger::log('create', 'category', $id);
+            Diagnostics::sucesso('categoria.cadastro', $codigo, ['user_id' => $this->userId(), 'category_id' => $id]);
             $this->flash('success', 'Categoria criada.');
-        } catch (Throwable $e) { $this->flash('error', $e instanceof \InvalidArgumentException ? $e->getMessage() : 'Não foi possível criar a categoria.'); }
+        } catch (Throwable $e) {
+            Diagnostics::falha('categoria.cadastro', $codigo, $e, ['user_id' => $this->userId(), 'payload' => Diagnostics::payload($_POST)]);
+            $this->flash('error', $e instanceof \InvalidArgumentException ? $e->getMessage() : Diagnostics::mensagem($e, $codigo, 'Não foi possível criar a categoria.'));
+        }
         $this->redirect('/categorias');
     }
 
@@ -69,23 +78,56 @@ class CatalogController extends Controller
     {
         $model = new CostCenter();
         $edit = !empty($_GET['edit']) && ctype_digit((string) $_GET['edit']) ? $model->findForUser((int) $_GET['edit'], $this->userId()) : null;
-        $this->view('catalog/cost_centers', ['title' => 'Centros de custo', 'costCenters' => $model->forUser($this->userId()), 'editCenter' => $edit]);
+        $tipo = in_array($_GET['tipo'] ?? '', ['general', 'property', 'vehicle', 'company', 'project'], true) ? $_GET['tipo'] : '';
+        $todos = $model->forUser($this->userId());
+        $centros = $tipo === '' ? $todos : array_values(array_filter($todos, static fn($c) => ($c->kind ?? 'general') === $tipo));
+        $this->view('catalog/cost_centers', [
+            'title' => 'Imóveis e centros de custo',
+            'costCenters' => $centros,
+            'allCostCenters' => $todos,
+            'tipo' => $tipo,
+            'editCenter' => $edit,
+            'totais' => $model->monthlyTotals($this->userId(), date('Y-m-01'), date('Y-m-t')),
+            'mesReferencia' => date('m/Y'),
+        ]);
     }
 
     public function costCenterStore(): void
     {
+        $codigo = Diagnostics::inicio('centro_custo.cadastro', [
+            'user_id' => $this->userId(), 'payload' => Diagnostics::payload($_POST),
+        ]);
         try {
             $data = $this->costCenterInput($_POST); $id = (new CostCenter())->create($this->userId(), $data);
-            AuditLogger::log('create', 'cost_center', $id); $this->flash('success', 'Centro de custo criado.');
-        } catch (Throwable $e) { $this->flash('error', $e instanceof \InvalidArgumentException ? $e->getMessage() : 'Não foi possível criar o centro de custo.'); }
+            AuditLogger::log('create', 'cost_center', $id, ['kind' => $data['kind']]);
+            Diagnostics::sucesso('centro_custo.cadastro', $codigo, ['user_id' => $this->userId(), 'cost_center_id' => $id, 'kind' => $data['kind']]);
+            $this->flash('success', $data['kind'] === 'property' ? 'Imóvel cadastrado.' : 'Centro de custo criado.');
+        } catch (Throwable $e) {
+            Diagnostics::falha('centro_custo.cadastro', $codigo, $e, ['user_id' => $this->userId(), 'payload' => Diagnostics::payload($_POST)]);
+            $this->flash('error', Diagnostics::mensagem($e, $codigo, 'Não foi possível criar o centro de custo.'));
+        }
         $this->redirect('/centros-custo');
     }
 
     public function costCenterUpdate(string $id): void
     {
         try {
-            $id = FinanceInput::intId($id, 'Centro de custo', true); $data = $this->costCenterInput($_POST);
-            if (!(new CostCenter())->update($id, $this->userId(), $data)) throw new \RuntimeException();
+            $id = FinanceInput::intId($id, 'Centro de custo', true);
+            $model = new CostCenter();
+            $atual = $model->findForUser($id, $this->userId());
+            if (!$atual) throw new \RuntimeException();
+            $data = $this->costCenterInput($_POST);
+            // Preserva status/kind/endereco/identificadores quando o formulario
+            // de edicao nao os envia (ex.: edicao rapida pelo cartao).
+            if (empty($_POST['status'])) $data['status'] = $atual->status;
+            if (empty($_POST['kind'])) $data['kind'] = $atual->kind ?? 'general';
+            if (empty($_POST['identifiers'])) $data['identifiers'] = $atual->identifiers ?? null;
+            if (empty($_POST['zip_code']) && empty($_POST['street']) && empty($_POST['address'])) {
+                foreach (['address', 'zip_code', 'street', 'address_number', 'complement', 'neighborhood', 'city', 'state'] as $campo) {
+                    $data[$campo] = $atual->$campo ?? null;
+                }
+            }
+            if (!$model->update($id, $this->userId(), $data)) throw new \RuntimeException();
             AuditLogger::log('update', 'cost_center', $id); $this->flash('success', 'Centro de custo atualizado.');
         } catch (Throwable $e) { $this->flash('error', 'Não foi possível atualizar o centro de custo.'); }
         $this->redirect('/centros-custo');
@@ -96,7 +138,16 @@ class CatalogController extends Controller
         try {
             $id = FinanceInput::intId($id, 'Centro de custo', true); $model = new CostCenter(); $center = $model->findForUser($id, $this->userId());
             if (!$center || $center->user_id === null) throw new \InvalidArgumentException();
-            $model->update($id, $this->userId(), ['name' => $center->name, 'code' => $center->code, 'description' => $center->description, 'status' => $center->status === 'active' ? 'inactive' : 'active']);
+            $model->update($id, $this->userId(), [
+                'name' => $center->name, 'code' => $center->code, 'description' => $center->description,
+                'kind' => $center->kind ?? 'general', 'address' => $center->address ?? null,
+                'zip_code' => $center->zip_code ?? null, 'street' => $center->street ?? null,
+                'address_number' => $center->address_number ?? null, 'complement' => $center->complement ?? null,
+                'neighborhood' => $center->neighborhood ?? null, 'city' => $center->city ?? null,
+                'state' => $center->state ?? null,
+                'identifiers' => $center->identifiers ?? null,
+                'status' => $center->status === 'active' ? 'inactive' : 'active',
+            ]);
             AuditLogger::log('status', 'cost_center', $id); $this->flash('success', 'Status atualizado.');
         } catch (Throwable $e) { $this->flash('error', 'Não foi possível atualizar o centro de custo.'); }
         $this->redirect('/centros-custo');
@@ -126,8 +177,27 @@ class CatalogController extends Controller
 
     private function costCenterInput(array $input): array
     {
-        return [
+        $kind = FinanceInput::enum($input['kind'] ?? 'general', 'Tipo', ['general','property','vehicle','company','project'], 'general');
+        $comEndereco = in_array($kind, ['property', 'company'], true);
+        $cep = CepService::normalize($input['zip_code'] ?? null);
+        $endereco = [
+            'zip_code' => $cep ? CepService::format($cep) : null,
+            'street' => $comEndereco ? FinanceInput::text($input['street'] ?? null, 'Rua', 160, false) : null,
+            'address_number' => $comEndereco ? FinanceInput::text($input['address_number'] ?? null, 'Número', 20, false) : null,
+            'complement' => $comEndereco ? FinanceInput::text($input['complement'] ?? null, 'Complemento', 80, false) : null,
+            'neighborhood' => $comEndereco ? FinanceInput::text($input['neighborhood'] ?? null, 'Bairro', 80, false) : null,
+            'city' => $comEndereco ? FinanceInput::text($input['city'] ?? null, 'Cidade', 80, false) : null,
+            'state' => $comEndereco ? strtoupper((string) FinanceInput::text($input['state'] ?? null, 'UF', 2, false)) : null,
+        ];
+        $address = $comEndereco ? CostCenter::composeAddress($endereco) : null;
+        if ($address === null) {
+            $address = FinanceInput::text($input['address'] ?? null, 'Endereço', 255, false);
+        }
+        return $endereco + [
             'name' => FinanceInput::text($input['name'] ?? null, 'Nome', 120),
+            'kind' => $kind,
+            'address' => $address,
+            'identifiers' => $comEndereco ? FinanceInput::text($input['identifiers'] ?? null, 'Identificadores', 500, false) : null,
             'code' => FinanceInput::text($input['code'] ?? null, 'Código', 40, false),
             'description' => FinanceInput::text($input['description'] ?? null, 'Descrição', 255, false),
             'status' => FinanceInput::enum($input['status'] ?? 'active', 'Status', ['active','inactive'], 'active'),

@@ -1,31 +1,80 @@
 <?php
 use App\Core\Router;
+use App\Middlewares\AdminMiddleware;
 use App\Middlewares\AuthMiddleware;
 use App\Middlewares\CsrfMiddleware;
-use App\Middlewares\PermissionMiddleware;
+use App\Middlewares\ProfileCompletionMiddleware;
 use App\Middlewares\SessionTimeoutMiddleware;
+
+/* ------------------------------------------------------------------
+ | Rotas publicas (sem sessao)
+ | ------------------------------------------------------------------ */
+Router::publicRoutes([
+    '/login',
+    '/logout',
+    '/cadastro',
+    '/cadastro/completar',
+    '/termos',
+    '/privacidade',
+    '/auth/*',
+]);
 
 Router::get('/', fn() => header('Location: /dashboard'));
 
 Router::group(['middleware' => [CsrfMiddleware::class]], function () {
     Router::get('/login', 'AuthController@showLogin');
     Router::post('/login', 'AuthController@login');
+
+    Router::get('/cadastro', 'RegisterController@show');
+    Router::post('/cadastro', 'RegisterController@store');
 });
+
 Router::get('/logout', 'AuthController@logout');
 
-Router::group(['middleware' => [AuthMiddleware::class, SessionTimeoutMiddleware::class, CsrfMiddleware::class]], function () {
+// Login social (OAuth 2.0 + PKCE + OIDC)
+Router::get('/auth/{provider}', 'OAuthController@start');
+Router::get('/auth/{provider}/callback', 'OAuthController@callback');
+
+// Paginas institucionais
+Router::get('/termos', 'LegalController@termos');
+Router::get('/privacidade', 'LegalController@privacidade');
+
+/* ------------------------------------------------------------------
+ | Area autenticada
+ | ------------------------------------------------------------------ */
+Router::group([
+    'middleware' => [AuthMiddleware::class, ProfileCompletionMiddleware::class, SessionTimeoutMiddleware::class, CsrfMiddleware::class],
+], function () {
     Router::get('/selecionar-empresa', 'AuthController@selectTenant');
     Router::post('/selecionar-empresa', 'AuthController@setTenant');
+
+    // Conclusao de cadastro (usuarios criados por Google/Microsoft)
+    Router::get('/cadastro/completar', 'RegisterController@completeForm');
+    Router::post('/cadastro/completar', 'RegisterController@completeStore');
+
     Router::get('/dashboard', 'DashboardController@index');
+    // Primeiros passos do primeiro acesso e manual do sistema
+    Router::post('/boas-vindas/dispensar', 'DashboardController@dismissOnboarding');
+    Router::post('/boas-vindas/reabrir', 'DashboardController@reopenOnboarding');
+    Router::get('/manual', 'ManualController@index');
 
     Router::get('/lancamentos', 'TransactionController@index');
     Router::get('/lancamentos/novo', 'TransactionController@create');
     Router::post('/lancamentos', 'TransactionController@store');
+    // Leitura de documentos e anexos (boletos, contas, cupons)
+    Router::post('/lancamentos/ler-documento', 'DocumentController@read');
+    Router::post('/lancamentos/ler-documento/ocr', 'DocumentController@ocr');
+    Router::get('/lancamentos/importar', 'ImportController@form');
+    Router::post('/lancamentos/importar/extrato', 'ImportController@preview');
+    Router::post('/lancamentos/importar/confirmar', 'ImportController@confirm');
+    Router::get('/lancamentos/{id}/anexo', 'DocumentController@attachment');
     Router::get('/lancamentos/{id}/editar', 'TransactionController@edit');
     Router::post('/lancamentos/{id}/atualizar', 'TransactionController@update');
     Router::post('/lancamentos/{id}/excluir', 'TransactionController@destroy');
     Router::post('/lancamentos/{id}/duplicar', 'TransactionController@duplicate');
     Router::post('/lancamentos/{id}/status', 'TransactionController@status');
+    Router::get('/cartoes/{id}/fatura', 'CardInvoiceController@show');
+    Router::post('/cartoes/{id}/fatura/pagar', 'CardInvoiceController@pay');
     Router::get('/transferencias/nova', 'TransactionController@transferForm');
     Router::post('/transferencias', 'TransactionController@transfer');
 
@@ -40,6 +89,13 @@ Router::group(['middleware' => [AuthMiddleware::class, SessionTimeoutMiddleware:
     Router::get('/investimentos', 'InvestmentController@index');
     Router::get('/investimentos/novo', 'InvestmentController@create');
     Router::post('/investimentos', 'InvestmentController@store');
+    Router::get('/investimentos/tipos', 'InvestmentTypeController@index');
+    Router::post('/investimentos/tipos', 'InvestmentTypeController@store');
+    Router::post('/investimentos/tipos/{id}/atualizar', 'InvestmentTypeController@update');
+    Router::post('/investimentos/tipos/{id}/toggle', 'InvestmentTypeController@toggle');
+    Router::post('/investimentos/tipos/{id}/excluir', 'InvestmentTypeController@destroy');
+    Router::get('/investimentos/{id}/editar', 'InvestmentController@edit');
+    Router::post('/investimentos/{id}/atualizar', 'InvestmentController@update');
     Router::get('/investimentos/{id}/resgatar', 'InvestmentController@redeemForm');
     Router::post('/investimentos/{id}/resgatar', 'InvestmentController@redeem');
     Router::get('/investimentos/{id}/rendimento', 'InvestmentController@returnForm');
@@ -51,6 +107,11 @@ Router::group(['middleware' => [AuthMiddleware::class, SessionTimeoutMiddleware:
     Router::post('/categorias/{id}/atualizar', 'CatalogController@categoryUpdate');
     Router::post('/categorias/{id}/toggle', 'CatalogController@categoryToggle');
     Router::post('/categorias/{id}/excluir', 'CatalogController@categoryDelete');
+    Router::get('/formas-pagamento', 'PaymentMethodController@index');
+    Router::post('/formas-pagamento', 'PaymentMethodController@store');
+    Router::post('/formas-pagamento/{id}/atualizar', 'PaymentMethodController@update');
+    Router::post('/formas-pagamento/{id}/toggle', 'PaymentMethodController@toggle');
+    Router::post('/formas-pagamento/{id}/excluir', 'PaymentMethodController@destroy');
 
     Router::get('/centros-custo', 'CatalogController@costCenters');
     Router::post('/centros-custo', 'CatalogController@costCenterStore');
@@ -63,15 +124,29 @@ Router::group(['middleware' => [AuthMiddleware::class, SessionTimeoutMiddleware:
 
     Router::group(['prefix' => '/api'], function () {
         Router::get('/cnpj/{cnpj}', 'CnpjController@consultar');
+        // Autocomplete de bancos (catalogo COMPE da migration 0005)
+        Router::get('/bancos', 'BankController@search');
+        // Consulta de CEP com fallback (ViaCEP -> BrasilAPI -> OpenCEP)
+        Router::get('/cep', 'CepController@lookup');
     });
 
-    Router::group(['prefix' => '/usuarios'], function () {
-        Router::get('', 'UsuariosController@index', [[PermissionMiddleware::class, 'manage_users']]);
-        Router::get('/create', 'UsuariosController@create', [[PermissionMiddleware::class, 'manage_users']]);
-        Router::post('', 'UsuariosController@store', [[PermissionMiddleware::class, 'manage_users']]);
-        Router::get('/{id}/edit', 'UsuariosController@edit', [[PermissionMiddleware::class, 'manage_users']]);
-        Router::post('/{id}/update', 'UsuariosController@update', [[PermissionMiddleware::class, 'manage_users']]);
-        Router::post('/{id}/toggle', 'UsuariosController@toggleStatus', [[PermissionMiddleware::class, 'manage_users']]);
-        Router::post('/{id}/remover', 'UsuariosController@remover', [[PermissionMiddleware::class, 'manage_users']]);
+    // Rota antiga de usuarios: agora aponta para o painel administrativo
+    Router::get('/usuarios', fn() => header('Location: /admin/usuarios'));
+    Router::get('/usuarios/create', fn() => header('Location: /admin/usuarios'));
+
+    /* --------------------------------------------------------------
+     | Painel administrativo (superadmin ou access_admin_panel)
+     | -------------------------------------------------------------- */
+    Router::group(['middleware' => [AdminMiddleware::class]], function () {
+        Router::get('/admin', 'AdminController@index');
+
+        Router::get('/admin/usuarios', 'AdminController@users');
+        Router::get('/admin/usuarios/csv', 'AdminController@usersCsv');
+        Router::get('/admin/usuarios/{id}', 'AdminController@show');
+        Router::post('/admin/usuarios/{id}/atualizar', 'AdminController@update');
+        Router::post('/admin/usuarios/{id}/toggle', 'AdminController@toggle');
+        Router::post('/admin/usuarios/{id}/senha', 'AdminController@resetPassword');
+
+        Router::get('/admin/auditoria', 'AdminController@audit');
     });
 });

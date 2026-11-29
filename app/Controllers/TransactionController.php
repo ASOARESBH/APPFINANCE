@@ -4,10 +4,14 @@ namespace App\Controllers;
 use App\Core\Auth;
 use App\Core\Audit\AuditLogger;
 use App\Core\Controller;
+use App\Core\Diagnostics;
+use App\Core\Logger;
 use App\Models\Account;
 use App\Models\Category;
 use App\Models\CostCenter;
+use App\Models\PaymentMethod;
 use App\Models\Transaction;
+use App\Services\Documents\AttachmentStorage;
 use App\Services\FinanceService;
 use App\Support\FinanceInput;
 use Throwable;
@@ -18,23 +22,38 @@ class TransactionController extends Controller
 
     public function index(): void
     {
+        // Sem nenhum filtro na URL, abre nos DEBITOS DO MES (pedido do
+        // usuario). Qualquer parametro na query string desliga o padrao,
+        // inclusive o link "Ver todos" (/lancamentos?filtro=1).
+        $semFiltro = empty($_GET);
         $filters = [];
-        foreach (['search','type','status','date_from','date_to'] as $key) {
+        foreach (['search','type','status','date_from','date_to','center_kind'] as $key) {
             if (!empty($_GET[$key])) $filters[$key] = trim((string) $_GET[$key]);
         }
         foreach (['account_id','category_id','cost_center_id'] as $key) {
             if (!empty($_GET[$key]) && ctype_digit((string) $_GET[$key])) $filters[$key] = (int) $_GET[$key];
         }
+        if ($semFiltro) {
+            $filters['type'] = 'expense';
+            $filters['date_from'] = date('Y-m-01');
+            $filters['date_to'] = date('Y-m-t');
+        }
         $page = max(1, (int) ($_GET['page'] ?? 1));
         $model = new Transaction();
         $perPage = 20;
         $total = $model->countForUser($this->userId(), $filters);
+        $inicioMes = date('Y-m-01');
+        $fimMes = date('Y-m-t');
         $this->view('transactions/index', [
             'title' => 'Lançamentos', 'transactions' => $model->paginateForUser($this->userId(), $filters, $page, $perPage),
             'filters' => $filters, 'page' => $page, 'pages' => max(1, (int) ceil($total / $perPage)),
             'accounts' => (new Account())->forUser($this->userId()),
             'categories' => (new Category())->forUser($this->userId()),
             'costCenters' => (new CostCenter())->forUser($this->userId()),
+            'resumoMes' => $model->summary($this->userId(), $inicioMes, $fimMes),
+            'mesReferencia' => date('m/Y'),
+            'padraoDebitos' => $semFiltro,
+            'paymentMethods' => (new PaymentMethod())->options($this->userId()),
         ]);
     }
 
@@ -45,13 +64,23 @@ class TransactionController extends Controller
 
     public function store(): void
     {
+        $codigo = Diagnostics::inicio('lancamento.cadastro', [
+            'user_id' => $this->userId(), 'payload' => Diagnostics::payload($_POST),
+        ]);
         try {
             $id = (new FinanceService())->createTransaction($this->userId(), $_POST);
+            $this->processAttachment($id);
             AuditLogger::log('create', 'transaction', $id, ['type' => $_POST['type'] ?? null]);
+            Diagnostics::sucesso('lancamento.cadastro', $codigo, [
+                'user_id' => $this->userId(), 'transaction_id' => $id, 'tipo' => $_POST['type'] ?? null,
+            ]);
             $this->flash('success', 'Lançamento salvo com sucesso.');
             $this->redirect('/lancamentos');
         } catch (Throwable $e) {
-            $this->flash('error', $e instanceof \InvalidArgumentException ? $e->getMessage() : 'Não foi possível salvar o lançamento.');
+            Diagnostics::falha('lancamento.cadastro', $codigo, $e, [
+                'user_id' => $this->userId(), 'payload' => Diagnostics::payload($_POST),
+            ]);
+            $this->flash('error', Diagnostics::mensagem($e, $codigo, 'Não foi possível salvar o lançamento.'));
             $this->redirect('/lancamentos/novo');
         }
     }
@@ -68,6 +97,7 @@ class TransactionController extends Controller
         try {
             $id = FinanceInput::intId($id, 'Lançamento', true);
             (new FinanceService())->updateTransaction($this->userId(), $id, $_POST);
+            $this->processAttachment($id, true);
             AuditLogger::log('update', 'transaction', $id);
             $this->flash('success', 'Lançamento atualizado.');
         } catch (Throwable $e) {
@@ -80,7 +110,9 @@ class TransactionController extends Controller
     {
         try {
             $id = FinanceInput::intId($id, 'Lançamento', true);
+            $anexo = (new Transaction())->findForUser($id, $this->userId())?->attachment_path;
             if ((new FinanceService())->deleteTransaction($this->userId(), $id)) {
+                if ($anexo) (new AttachmentStorage())->delete($anexo);
                 AuditLogger::log('delete', 'transaction', $id);
                 $this->flash('success', 'Lançamento excluído.');
             } else $this->flash('error', 'Lançamento não encontrado.');
@@ -102,11 +134,36 @@ class TransactionController extends Controller
     {
         try {
             $id = FinanceInput::intId($id, 'Lançamento', true);
+            // Compra de cartão não é baixada por aqui: a fatura é liquidada na
+            // tela do cartão (total, parcial ou compras marcadas), porque o
+            // pagamento pode sair de mais de uma conta.
+            $lancamento = (new Transaction())->findForUser($id, $this->userId());
+            if ($lancamento
+                && ($lancamento->account_type ?? '') === 'credit_card'
+                && (string) ($_POST['status'] ?? '') === 'paid') {
+                $this->flash('warning', 'Compra de cartão é quitada na fatura: escolha o valor e de qual conta sai o pagamento.');
+                $this->redirect('/cartoes/' . (int) $lancamento->account_id . '/fatura?ids[]=' . $id);
+            }
             (new FinanceService())->updateStatus($this->userId(), $id, (string) ($_POST['status'] ?? ''));
             AuditLogger::log('status', 'transaction', $id, ['status' => $_POST['status'] ?? null]);
             $this->flash('success', 'Status atualizado.');
         } catch (Throwable $e) { $this->flash('error', $e instanceof \InvalidArgumentException ? $e->getMessage() : 'Não foi possível atualizar o status.'); }
-        $this->redirect('/lancamentos');
+        $this->redirect($this->listReturnUrl());
+    }
+
+    /**
+     * Depois de dar baixa, volta para a mesma listagem (filtros e pagina).
+     * Aceita apenas caminhos internos de /lancamentos, para nao virar
+     * redirecionamento aberto.
+     */
+    private function listReturnUrl(): string
+    {
+        $to = trim((string) ($_POST['return_to'] ?? ''));
+        $permitido = $to === '/lancamentos' || str_starts_with($to, '/lancamentos?');
+        if (!$permitido || str_contains($to, '//') || str_contains($to, '\\') || str_contains($to, "\n")) {
+            return '/lancamentos';
+        }
+        return $to;
     }
 
     public function transferForm(): void
@@ -131,7 +188,38 @@ class TransactionController extends Controller
             'accounts' => (new Account())->forUser($this->userId(), true),
             'categories' => (new Category())->forUser($this->userId(), null, true),
             'costCenters' => (new CostCenter())->forUser($this->userId(), true),
+            'paymentMethods' => (new PaymentMethod())->options($this->userId(), $transaction->payment_method ?? null),
         ];
+    }
+
+    /** Envia/troca/remove o anexo do lancamento (falha nao desfaz o lancamento). */
+    private function processAttachment(int $id, bool $isUpdate = false): void
+    {
+        $model = new Transaction();
+        $storage = new AttachmentStorage();
+        $atual = $model->findForUser($id, $this->userId());
+        if (!$atual) {
+            return;
+        }
+        $path = $atual->attachment_path ?? null;
+        if ($isUpdate && !empty($_POST['remove_attachment']) && $path) {
+            $storage->delete($path);
+            $model->setAttachment($id, $this->userId(), null);
+            $path = null;
+        }
+        if (empty($_FILES['attachment']['name'])) {
+            return;
+        }
+        try {
+            $novo = $storage->save($this->userId(), $_FILES['attachment']);
+            if ($path) {
+                $storage->delete($path);
+            }
+            $model->setAttachment($id, $this->userId(), $novo);
+        } catch (Throwable $e) {
+            Logger::warning('lancamento.anexo', ['id' => $id, 'erro' => $e->getMessage()]);
+            $this->flash('warning', 'Lançamento salvo, mas o anexo não foi enviado: ' . $e->getMessage());
+        }
     }
 
     private function flash(string $type, string $message): void

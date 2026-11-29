@@ -13,6 +13,14 @@ $userId = 1;
 $accountIds = [];
 $investmentIds = [];
 $label = 'Smoke ' . date('YmdHis');
+// base do mes antes do teste: o banco local pode ter lancamentos de execucoes
+// anteriores, entao comparamos a diferenca e nao o total absoluto.
+$baseMes = $pdo->prepare("SELECT
+        COALESCE(SUM(CASE WHEN type = 'income'  AND status = 'received' THEN amount END), 0) AS receitas,
+        COALESCE(SUM(CASE WHEN type = 'expense' AND status = 'paid'     THEN amount END), 0) AS despesas
+    FROM transactions WHERE user_id = :u AND transaction_date BETWEEN :i AND :f");
+$baseMes->execute(['u' => $userId, 'i' => date('Y-m-01'), 'f' => date('Y-m-t')]);
+$base = $baseMes->fetch(PDO::FETCH_OBJ);
 
 function check(bool $condition, string $message): void
 {
@@ -72,9 +80,69 @@ try {
     check(abs((float) $account->findForUser($accountIds[0], $userId)->current_balance - 2400.00) < 0.01, 'resgate devolve valor à conta de origem');
 
     $summary = (new Transaction())->summary($userId, date('Y-m-01'), date('Y-m-t'));
-    check(abs((float) $summary->income - 2500.00) < 0.01, 'dashboard soma receitas recebidas');
-    check(abs((float) $summary->expense - 400.00) < 0.01, 'dashboard soma apenas despesas pagas');
+    check(abs(((float) $summary->income - (float) $base->receitas) - 2500.00) < 0.01, 'dashboard soma receitas recebidas');
+    check(abs(((float) $summary->expense - (float) $base->despesas) - 400.00) < 0.01, 'dashboard soma apenas despesas pagas');
     check((int) $pdo->query("SELECT COUNT(*) FROM transactions WHERE user_id = {$userId} AND type = 'transfer' AND description LIKE " . $pdo->quote($label . '%'))->fetchColumn() === 2, 'transferência cria dois lançamentos internos');
+    // --- Cartão de crédito: compra pendente, fatura e pagamento com rateio ---
+    $cartaoId = (new Account())->create($userId, [
+        'name' => $label . ' Cartão', 'bank_name' => 'Teste Local', 'account_type' => 'credit_card',
+        'agency' => null, 'account_number' => null, 'credit_limit' => 5000.00,
+        'initial_balance' => 0.00, 'initial_date' => date('Y-m-d'), 'status' => 'active', 'notes' => null,
+    ]);
+    $accountIds[] = $cartaoId;
+    $fatura = new \App\Models\CardInvoice();
+    $compras = [];
+    foreach ([['Compra 1', '120.00'], ['Compra 2', '80.00']] as $indice => [$nomeCompra, $valorCompra]) {
+        $compras[] = $finance->createTransaction($userId, [
+            'type' => 'expense', 'description' => $label . ' ' . $nomeCompra, 'amount' => $valorCompra,
+            'account_id' => $cartaoId, 'transaction_date' => date('Y-m-d', strtotime('-' . (10 - $indice * 5) . ' days')),
+            'due_date' => date('Y-m-10', strtotime('+1 month')), 'status' => 'pending', 'frequency' => 'none',
+            'payment_method' => 'cartao_credito',
+        ]);
+    }
+    check(abs($fatura->openTotal($userId, $cartaoId) - 200.00) < 0.01, 'fatura em aberto soma as compras pendentes do cartão');
+    $saldoAntes = (float) $account->findForUser($accountIds[0], $userId)->current_balance;
+    $pagamento = $fatura->pay($userId, $cartaoId, [
+        'paid_on' => date('Y-m-d'), 'mode' => 'amount', 'amount' => '50,00',
+        'allocations' => [$accountIds[0] => '30,00', $accountIds[1] => '20,00'],
+    ]);
+    check(abs($pagamento['remaining'] - 150.00) < 0.01, 'pagamento parcial deixa o restante da fatura em aberto');
+    check($pagamento['transfers'] === 2, 'pagamento com duas contas gera duas transferências');
+    check(abs((float) $account->findForUser($accountIds[0], $userId)->current_balance - ($saldoAntes - 30.00)) < 0.01, 'conta de origem 1 é debitada no pagamento da fatura');
+    $primeiraCompra = (new Transaction())->findForUser($compras[0], $userId);
+    check($primeiraCompra->status === 'pending', 'compra abatida em parte continua pendente');
+    $fatura->pay($userId, $cartaoId, ['paid_on' => date('Y-m-d'), 'mode' => 'total', 'allocations' => [$accountIds[0] => '150,00']]);
+
+    /* ------------------------------------------------------------------
+     | Primeiros passos (0011): usuario recem-criado, sem conta
+     | ---------------------------------------------------------------- */
+    $onboarding = new \App\Models\Onboarding();
+    $emailOnboarding = 'smoke.onboarding.' . date('YmdHis') . '@teste.local';
+    $pdo->prepare("INSERT INTO users (name, email, password, role_id, status, created_at)
+                   VALUES ('Smoke Onboarding', ?, ?, 2, 'active', NOW())")
+        ->execute([$emailOnboarding, password_hash('Teste@12345', PASSWORD_DEFAULT)]);
+    $onboardingUserId = (int) $pdo->lastInsertId();
+    try {
+        $st = $onboarding->status($onboardingUserId);
+        check(($st['show'] ?? false) === true, 'primeiros passos aparecem para quem ainda nao tem conta');
+        check(($st['done'] ?? -1) === 0, 'usuario novo comeca com 0 passos concluidos');
+        check(count($st['steps']) === 3, 'o roteiro tem tres passos');
+        check($st['steps'][0]['url'] === '/contas/nova', 'o primeiro passo leva para /contas/nova');
+        check($st['steps'][2]['url'] === '/lancamentos/novo', 'o ultimo passo leva para /lancamentos/novo');
+        check($onboarding->dispensado($onboardingUserId) === false, 'card nao esta dispensado no inicio');
+        $onboarding->dismiss($onboardingUserId);
+        check($onboarding->dispensado($onboardingUserId) === true, 'esconder grava a dispensa');
+        check(($onboarding->status($onboardingUserId)['show'] ?? true) === false, 'card nao aparece depois de escondido');
+        $onboarding->reopen($onboardingUserId);
+        check($onboarding->dispensado($onboardingUserId) === false, 'reabrir limpa a dispensa');
+        check(($onboarding->status($onboardingUserId)['show'] ?? false) === true, 'card volta a aparecer ao reabrir');
+    } finally {
+        $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$onboardingUserId]);
+    }
+    check($pdo->query("SELECT COUNT(*) FROM users WHERE email = " . $pdo->quote($emailOnboarding))->fetchColumn() == 0, 'usuario do teste de primeiros passos foi removido');
+
+    check(abs($fatura->openTotal($userId, $cartaoId)) < 0.01, 'pagamento total zera a fatura do cartão');
+    check((new Transaction())->findForUser($compras[0], $userId)->status === 'paid', 'compra fica paga quando a fatura é quitada');
     echo "SMOKE TEST PASSOU\n";
 } finally {
     $placeholders = implode(',', array_fill(0, count($accountIds), '?'));

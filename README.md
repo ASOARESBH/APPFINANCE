@@ -2,6 +2,8 @@
 
 Sistema financeiro pessoal e empresarial simples, responsivo e mobile-first, construído em PHP 8.x, MySQL/MariaDB, HTML5, CSS3 e JavaScript, com foco em hospedagem compartilhada Apache/HostGator. A aplicação mantém o framework MVC próprio herdado do projeto-base e evolui sua estrutura sem dependências que exijam Node.js ou processos permanentes no servidor.
 
+> **Banco de dados — regra obrigatória:** o projeto mantém duas versões do SQL. Toda alteração em `database/migrations/*.sql` ou `database/seeds/*.sql` (MySQL, usado em produção) deve ser replicada em `database/postgresql/` **no mesmo commit**, rodando `python3 tools/build_postgres_sql.py && python3 tools/build_postgres_sql.py --validar && python3 tools/check_sql_parity.py`. O verificador falha quando a pasta PostgreSQL fica atrasada. Detalhes em [database/postgresql/README.md](database/postgresql/README.md).
+
 > **Estado da configuração de produção:** o projeto não está conectado ao banco de produção. As credenciais reais da HostGator deverão ser informadas somente após a validação da estrutura, das migrations e dos testes locais.
 
 ## Diagnóstico técnico inicial
@@ -76,6 +78,58 @@ As credenciais da produção não são armazenadas no GitHub. Para instalação,
 
 O sistema utiliza `password_hash`, `password_verify`, prepared statements com emulação desativada, escape de saída HTML, token CSRF em formulários de escrita, cookies de sessão `HttpOnly`/`SameSite`, headers básicos de segurança, auditoria e autorização por usuário. Toda query financeira deverá filtrar pelo usuário autenticado e toda operação de escrita relevante deverá registrar auditoria.
 
+## Acesso: login, cadastro e painel administrativo
+
+O login aceita e-mail/senha e, opcionalmente, Google e Microsoft. O bloqueio por tentativas usa `LOGIN_MAX_ATTEMPTS`/`LOGIN_LOCK_MINUTES`, a sessão é regenerada no login e contas inativas são recusadas com aviso. Não há envio de e-mails: a recuperação de senha orienta falar com o administrador, e a senha temporária gerada no painel é exibida uma única vez.
+
+O cadastro valida nome completo, e-mail único, data de nascimento real (idade mínima em `REGISTRATION_MIN_AGE`), senha forte, confirmação e aceite dos termos, com honeypot e limite de `REGISTRATION_MAX_PER_HOUR` cadastros por IP. Os textos de `/termos` e `/privacidade` são modelos marcados como rascunho e precisam de revisão jurídica antes da publicação.
+
+O painel em `/admin` exige superadministrador ou a permissão `access_admin_panel` e oferece visão geral, busca e filtros de usuários, exportação CSV, edição de nome/perfil/status, ativação/desativação, redefinição de senha e auditoria. A rota antiga `/usuarios` redireciona para `/admin/usuarios`.
+
+Os botões Google e Microsoft ficam sempre visíveis. Enquanto as credenciais não forem preenchidas, eles aparecem com o selo **"em ativação"** e o clique volta ao login explicando o que falta. Para ativar, siga [`docs/OAUTH_SETUP.md`](./docs/OAUTH_SETUP.md) e preencha `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` e `MICROSOFT_CLIENT_ID`/`MICROSOFT_CLIENT_SECRET`/`MICROSOFT_TENANT` no `.env`.
+
+Se o código for atualizado antes do banco, o sistema mostra a página "Banco de dados precisa ser atualizado" (503) em vez de erro 500. Abra `/_atualizar.php` (logado como administrador ou com o `APP_SECRET`) para aplicar a migration pendente, ver o estado do ambiente e os últimos erros do log.
+
+## Logs e diagnóstico de erros
+
+Todo erro da aplicação é registrado em `storage/logs/`, em arquivos diários:
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `app-AAAA-MM-DD.log` | tudo (DEBUG, INFO, WARNING, ERROR), com contexto de cada requisição |
+| `erros-AAAA-MM-DD.log` | somente ERROR/CRITICAL, já com a pilha resumida |
+| `php_errors.log` | erros nativos do PHP (`error_log` do php.ini) |
+
+Cada linha traz data/hora, nível e um **código de requisição de 8 caracteres** (`request_id`), além de método, rota, IP e usuário. O mesmo código aparece na tela de erro 500 ("Código do erro: A15D5388"), então dá para achar a falha exata no log sem adivinhar. Senhas, tokens CSRF e cookies são mascarados (`***`) antes de gravar.
+
+O tratamento é centralizado em `app/Core/ErrorHandler.php`: ele captura exceções, warnings e erros fatais e escolhe a página correta — **503 "Banco de dados precisa ser atualizado"** quando falta a migration 0004, **503 "Banco de dados indisponível"** quando a conexão falha e **500 com código de referência** nos demais casos. O front controller (`public/index.php`) também roda dentro de `try/catch`, então nada escapa sem log.
+
+Para ler os logs no servidor (sem SSH), abra `/_logs.php` logado como administrador ou informe o `APP_SECRET`:
+
+- lista os arquivos, com tamanho e data;
+- mostra as últimas 100/300/1.000/5.000 linhas, com filtro por texto (código do erro, e-mail, rota) e por nível (erros/avisos);
+- permite baixar o arquivo bruto e apagar logs com mais de 30 dias;
+- avisa quando `storage/logs` está sem permissão de escrita.
+
+### "Cadastrei e não apareceu": suporte técnico do usuário
+
+Quando um cadastro não aparece na tela, o caminho mais rápido é `/_suporte.php` (link **Suporte técnico** no rodapé do menu). A página é liberada para qualquer usuário logado e mostra:
+
+- identificação da sessão (id, nome, e-mail, perfil) e o `request_id` atual;
+- migrations pendentes (`Schema::pending()`) e o que exatamente falta;
+- quantas contas, lançamentos, centros de custo e investimentos existem **para aquele usuário**;
+- o botão **Testar gravação no banco**, que roda quatro passos dentro de uma transação com `rollback` (nada fica gravado): leitura de contas, insert com as colunas antigas, insert com as colunas da migration 0007 e leitura de `payment_methods`/`investment_types`. O resultado mostra `ok` ou a mensagem SQL completa (ex.: `SQLSTATE[42S22] ... Unknown column 'investment_rate'`);
+- os últimos 15 erros/avisos do log, já sem o ruído de testes automatizados;
+- um bloco **Diagnóstico para copiar**, para colar no atendimento.
+
+Cada teste gera um **código de 8 caracteres** exibido na tela e gravado no log (`suporte.teste_gravacao.ok` ou `suporte.teste_gravacao.falhou`). Os cadastros também ganharam código próprio: `conta.cadastro`, `lancamento.cadastro`, `centro_custo.cadastro`, `categoria.cadastro`, `investimento.cadastro`, `forma_pagamento.cadastro` e `tipo_investimento.cadastro`, sempre com as etapas `.inicio`, `.ok` (com o id criado e a contagem do usuário) e `.falhou` (com a exceção, o SQLSTATE e o payload mascarado). Basta procurar o código em `/_logs.php`.
+
+Se o teste falhar no passo "Gravação completa (com campos de investimento)" com `Unknown column`, a migration 0007 não foi aplicada: abra `/_atualizar.php` ou importe `database/sql/somase_mysql_unico.sql`. Se todos os passos passarem mas a tela continuar vazia, o problema está na listagem — compare o total mostrado em `conta.listagem` no log com o que a tela exibe.
+
+**Sessão de um banco anterior (erro 1452).** Quando o banco é reimportado e os IDs dos usuários mudam, o navegador pode continuar com um cookie de sessão que aponta para um `user_id` inexistente. O MySQL recusa a gravação com `Integrity constraint violation: 1452 ... fk_accounts_user`, a tela mostra zero contas e o cadastro falha. O sistema agora confere o `user_id` da sessão em `users` a cada página autenticada (`Auth::ensureValidSession()`), encerra a sessão órfã e leva ao login com o aviso “Sua sessão era de um banco anterior...”. O evento fica no log como `auth.sessao_orfa`. A tela `/_suporte.php` mostra a linha **Usuário no banco** e, nesse caso, o link **Sair e entrar novamente**. Para conferir os usuários existentes e as linhas órfãs, rode `database/sql/diagnostico_usuarios.sql` (somente leitura) no phpMyAdmin.
+
+Se `storage/logs` não for gravável, o Logger tenta criá-la com 0755 e, em último caso, grava no diretório temporário do PHP — a aplicação nunca quebra por causa do log.
+
 ## Desenvolvimento local
 
 1. Copie `.env.example` para `.env` e configure um banco MySQL/MariaDB local.
@@ -100,3 +154,234 @@ A validação executada inclui lint de todos os PHP, checagem de sintaxe JavaScr
 ## Repositório original
 
 O repositório `ASOARESBH/phppadrao` foi usado apenas como origem da base. O desenvolvimento ocorre de forma independente neste repositório `APPFINANCE`; o projeto original não deve ser alterado.
+
+### Arquivos SQL prontos para importar (`database/sql/`)
+| Arquivo | Quando usar | O que faz |
+| --- | --- | --- |
+| **`somase_mysql_unico.sql`** | **qualquer banco (recomendado)** | **arquivo único: cria as tabelas que faltarem, aplica as migrations 0004 a 0009, carrega perfis, permissões, 464 bancos, 17 categorias e 5 centros padrão, cria `payment_methods`/`investment_types` e o `admin@example.com`. Não tem `DROP`, `TRUNCATE` nem `DELETE`: pode ser importado em banco vazio ou em produção com dados, quantas vezes quiser.** |
+| `somase_instalacao_completa.sql` | banco novo ou vazio | cria as 20 tabelas (já com a `0004`), carrega perfis, permissões, categorias e centros de custo padrão e cria `admin@example.com` / `Admin@123`. **Apaga as tabelas existentes.** |
+| `somase_atualizar_banco.sql` | banco que já tem dados (produção) | não apaga nada: consulta o `information_schema` e cria apenas o que falta nas migrations 0004 a 0009. Idempotente, roda em MySQL 5.7+/8 e MariaDB 10.3+ sem procedures. |
+| `somase_completo_com_demo.sql` | homologação e testes | dump completo do banco de desenvolvimento (4 usuários de teste, 2 contas, 101 lançamentos, investimentos e logs). **Não usar em produção.** |
+
+Todos terminam com consultas `SELECT` de verificação, então o phpMyAdmin mostra na tela o resultado da importação. Os arquivos são gerados por `tools/build_sql.py` a partir do banco local.
+
+**Na dúvida, use `somase_mysql_unico.sql`.** Ele substitui os dois primeiros: em banco vazio instala tudo; em banco com dados apenas completa o que falta, sem tocar nos registros existentes. Testado em banco vazio, em banco com dados e em banco sem a migration 0007 — nas três situações terminou com 23 tabelas, 9 formas de pagamento e 14 tipos de investimento.
+
+## Leitura de documentos, imóveis e lançamento em lote (27/11/2026)
+
+Esta rodada adiciona três frentes que conversam entre si:
+
+### 1. Ler boleto, conta ou cupom em `/lancamentos/novo`
+- O card **Ler boleto, conta ou cupom** aceita PDF, foto (inclusive câmera do celular) ou o código digitado.
+- O OCR roda **no navegador**: `pdf.js 3.11.174` (texto do PDF e render da 1ª página), `@zxing/library 0.23.0` (QR Code e ITF do boleto) e `tesseract.js 5.1.1` (texto da imagem). As três bibliotecas só são baixadas quando o usuário escolhe um arquivo (jsDelivr com versão fixa).
+- O texto/código é interpretado no servidor por `POST /lancamentos/ler-documento` (JSON), que devolve a sugestão de lançamento: valor, vencimento, beneficiário, CNPJ, categoria, imóvel, código e avisos.
+- Regras implementadas em `app/Services/Documents/`:
+  - **Boleto bancário**: linha de 47 dígitos (mód. 10 por campo + mód. 11 geral) ou código de barras de 44; valor e fator de vencimento saem do código. Fator reiniciado em 1000 no dia 22/02/2025 (FEBRABAN) — a data escolhida é a mais próxima de hoje.
+  - **Arrecadação/convênio** (água, luz, gás, telefone, IPTU): linha de 48 dígitos começando com 8 (DVs por bloco) ou 44 sem DVs; valor nas posições 5–15 e segmento (1 a 7) identificado.
+  - **NFC-e/NF-e**: chave de 44 dígitos (modelo 55/65), CNPJ do emitente e nº da nota; valor total vem do texto do cupom.
+  - **Imóvel**: o número de instalação/medidor cadastrado em `cost_centers.identifiers` é procurado no texto; se o usuário tem um único imóvel, ele já vem selecionado.
+  - **Duplicidade**: se o `document_code` já existe para o usuário, a resposta traz `duplicate: true` e o formulário avisa.
+- Fallback opcional **OCR.space**: `POST /lancamentos/ler-documento/ocr` (multipart, até 1 MB). A chave fica no `.env` (`OCR_SPACE_API_KEY`), nunca no JavaScript.
+
+### 2. Anexos privados
+- Upload no próprio formulário (`enctype="multipart/form-data"`), validado por `finfo` (PDF/JPG/PNG/WEBP/HEIC/TIFF) e limitado por `ATTACHMENT_MAX_MB` (padrão 10 MB).
+- Gravado fora de `public/`, em `storage/uploads/u{id}/AAAA/MM/{24 hex}.{ext}`.
+- Entrega somente por `GET /lancamentos/{id}/anexo` (dono do lançamento), com `X-Content-Type-Options: nosniff` e `Content-Security-Policy: sandbox`; `?baixar=1` força download. Excluir o lançamento apaga o arquivo.
+- O service worker ignora essa rota (nada de cache de documento privado).
+
+### 3. Lançamento em lote em `/lancamentos/importar`
+- Aceita **OFX** (SGML/XML, Windows-1252, FITID) e **CSV** (separador `;`, `,` ou tab; BOM; colunas data/descrição/valor ou débito/crédito; linhas de saldo ignoradas).
+- Prévia (`POST /lancamentos/importar/extrato`) marca `imported` (FITID/hash já usado), `similar` (mesma conta, data e valor) e sugere categoria/centro de custo pelas descrições já usadas pelo usuário.
+- Grade de revisão responsiva (360 px ok) com incluir/desincluir, edição de data, descrição, valor, tipo, categoria e imóvel.
+- `POST /lancamentos/importar/confirmar` grava até 300 linhas, com erro por linha, `import_ref` único e auditoria (`import_preview`, `import`).
+
+### 4. Imóveis e centros de custo (`/centros-custo`)
+- `cost_centers.kind` (`property`, `vehicle`, `company`, `project`, `general`), `address` e `identifiers` (instalação/medidor/matrícula, separados por vírgula).
+- Pílulas de tipo no formulário, campos de endereço/identificadores só para imóvel, cartões de imóvel com total do mês e atalho para `/lancamentos?cost_center_id=…&date_from=…&date_to=…`.
+- Filtros `?tipo=property` na lista e `center_kind=property` em `/lancamentos`; a lista mostra o imóvel e o 📎 do anexo.
+
+## CEP, dashboard, formas de pagamento e investimentos (28/11/2026)
+
+### 1. CEP nos centros de custo (`/centros-custo`)
+- O endereço passou a ser estruturado: `zip_code`, `street`, `address_number`, `complement`, `neighborhood`, `city`, `state`. O campo antigo `address` continua preenchido por `CostCenter::composeAddress()`, então relatórios e lançamentos antigos não quebram.
+- Busca automática ao digitar os 8 dígitos (ou ao sair do campo) por `GET /api/cep?cep=01310-100`, com máscara, debounce e preenchimento de rua/bairro/cidade/UF.
+- **Fallback em cascata**: ViaCEP → BrasilAPI → OpenCEP. A resposta informa a fonte (`{"fonte":"ViaCEP","cache":true}`) e a tela mostra "Endereço preenchido · ViaCEP". Se um provedor cair, o próximo responde; se todos falharem, o formulário segue editável (a busca nunca bloqueia o cadastro).
+- Cache de 7 dias em `storage/cache/cep/` (um JSON por CEP), reduzindo latência e evitando rate-limit.
+
+### 2. `/lancamentos` — débitos do mês e mini dashboard
+- Ao abrir sem filtros, a lista mostra **somente despesas do mês corrente** (tipo `expense`, de 1º ao último dia) e exibe o chip "Mostrando apenas débitos de novembro de 2026" com o link **Ver todos** (`?filtro=1` desliga o padrão).
+- Mini dashboard com cinco cartões a partir de `Transaction::summary()`: **Despesas no mês** (pagas), **Receitas no mês** (recebidas), **Receitas pendentes** (previstas + atrasadas), **Despesas pendentes** (pendentes + atrasadas) e **Receitas × Despesas** (resultado do mês).
+- Os filtros de data, tipo, conta, categoria, centro de custo e busca continuam disponíveis; qualquer envio do formulário desliga o padrão.
+- A coluna **Vencimento** mostra a data e, quando o lançamento está em aberto, o prazo relativo ("vence hoje", "em 5 dias", "8 dias em atraso") em âmbar/vermelho; lançamentos sem vencimento exibem "—".
+- Ações da linha: **✓ Pagar** (ou **Receber**, em receitas) dá baixa em um clique, gravando `payment_date` e movimentando o saldo da conta. O menu **•••** reúne Editar, Duplicar, Marcar como paga/recebida e Excluir.
+- O menu **•••** é posicionado com `position: fixed` a partir do botão (`initRowMenus`), porque o `overflow-x` da tabela recortava o popover; ele reposiciona ao rolar e abre para cima quando falta espaço embaixo.
+- Depois da baixa, o usuário volta para a mesma listagem filtrada (`return_to`, aceito apenas para caminhos internos de `/lancamentos`).
+- No formulário de novo lançamento, **Vencimento** e **Forma de pagamento** ficam na área principal (sem abrir "Mais opções"), e a **Data do lançamento** desceu para a última linha, ao lado do status. "Mais opções" ficou apenas com recorrência e observação.
+- **Status do novo lançamento é sempre em aberto**: Pendente (despesa) ou Prevista (receita), enviado por campo oculto e exibido como texto. A baixa é feita depois, na lista. Na edição o seletor de status continua disponível para correções.
+- **Seleção com soma**: cada linha tem checkbox e o cabeçalho marca/desmarca a página inteira. A barra `data-selection-bar` mostra a quantidade, o total líquido (receitas positivas, despesas negativas, transferências fora da soma) e o detalhamento por tipo, atualizando a cada marcação. "Limpar seleção" zera tudo e a barra só aparece quando há algo marcado.
+
+### 3. Lançamentos em MAIÚSCULA e forma "DÉBITO EM CONTA"
+- `FinanceService` normaliza descrição e observação com `mb_strtoupper` (acentos preservados) antes de gravar; o formulário também aplica maiúsculas enquanto se digita.
+- O catálogo `payment_methods` (global ou por usuário) substituiu a lista fixa: 9 formas padrão, incluindo **DÉBITO EM CONTA**. Os slugs legados (`pix`, `boleto`, `credit`, `debit`, `cash`, `transfer`, `other`) continuam aceitos para não quebrar lançamentos antigos.
+- Novo submenu **Categorias → Formas de pagamento** (`/formas-pagamento`): criar, editar, ativar/desativar e excluir (bloqueado quando já existe lançamento usando a forma).
+
+### 4. Investimentos com receita estimada
+- Contas do tipo `investment` aceitam **tipo de investimento** e **taxa contratada** opcionais (`accounts.investment_type_id`, `investment_rate`, `investment_rate_period`).
+- Catálogo `investment_types` com 14 tipos padrão (CDB, LCI, LCA, Tesouro Selic/IPCA+/Prefixado, CDI, Poupança, Fundo DI, Ações, ETF, Previdência, Cripto, Outros), editável em **Investimentos → Tipos de investimento** (`/investimentos/tipos`).
+- `investments` ganhou `investment_type_id`, `benchmark_rate` (% do CDI/Selic/IPCA) e `rate_period` (`monthly`/`yearly`).
+- `InvestmentProjection` calcula a receita estimada: CDI/Selic 10,65% a.a. e IPCA 4,50% a.a. como referências no model, prefixado e taxa mensal. Exemplo: CDB de 110% do CDI sobre R$ 10.000 → **R$ 92,74/mês**.
+- A tela de investimentos mostra "Receita estimada do mês", a coluna "Estimado/mês" e o botão **Lançar estimado**, que abre o rendimento já preenchido (`/investimentos/{id}/rendimento?estimado=1`). O usuário confirma o valor real do mês; a estimativa é apenas sugestão.
+
+### 5. Uma conta, várias modalidades (corrente, poupança e investimento)
+- `accounts.parent_id` (migration **0008**) permite que uma conta principal agrupe as modalidades do mesmo banco. A principal continua sendo uma conta normal; cada modalidade tem saldo, agência, número e tipo próprios.
+- Em `/contas`, o cartão da principal mostra o **total consolidado** (principal + modalidades) e a lista das modalidades com saldo e link de edição. O botão **+ Modalidade** abre um menu com Corrente, Poupança, Investimento e Outros, já levando o vínculo, o banco e o nome sugerido (`NUBANK POUPANÇA`).
+- No formulário, o campo **Faz parte de outra conta?** vincula uma conta existente ou cria a modalidade; o banco é herdado quando fica em branco.
+- Regras: apenas um nível (modalidade não pode ter modalidade), nada de auto-vínculo, conta que já agrupa modalidades não pode virar modalidade e a exclusão da principal é bloqueada enquanto houver modalidades.
+- Os seletores de conta em lançamentos, transferências, importação e relatórios mostram a hierarquia (`↳ NUBANK POUPANÇA`); o saldo total continua somando principal + modalidades.
+- Migration idempotente `0008_account_groups.sql` + equivalente PostgreSQL, incluída no `somase_mysql_unico.sql` e no `somase_atualizar_banco.sql`.
+
+### 6. Cartão de crédito como modalidade (migration 0009)
+- `accounts.account_type` passou a aceitar **`credit_card`**. O cartão é cadastrado como conta independente ou como modalidade da conta principal (**+ Modalidade → Cartão de crédito**), então o mesmo banco pode ter corrente, poupança e vários cartões.
+- Campos novos: `credit_limit` (limite), `credit_available` (disponível informado), `card_last4` (4 últimos dígitos), `card_brand` (Visa, Mastercard, Elo, Amex, Hipercard, Diners, Discover, Aura, JCB, Banescard, Cabal, Credz, Outros) e `invoice_due_day` (dia de vencimento da fatura, 1 a 31).
+- O cartão aparece em **todos** os seletores de conta (lançamentos, transferências, importação e relatórios) com o rótulo "· Cartão de crédito"; ao escolhê-lo, a forma de pagamento é sugerida como **Cartão de crédito**.
+- Em `/contas` o card do cartão mostra **limite disponível**, **fatura atual** e **limite total**, além de chips com bandeira, final e dia de vencimento. O cartão não entra no total consolidado nem no saldo total do painel: o saldo dele é dívida, não dinheiro disponível.
+- O disponível exibido é o valor informado (ou o limite) **menos a fatura atual**, para acompanhar as compras lançadas.
+
+### 7. Importação em lote com memória de categoria e centro de custo
+- Tabela **`import_rules`** (migration 0009): cada linha importada com categoria e/ou centro de custo vira uma regra `descrição normalizada → categoria + centro`, com contador de uso e data do último uso.
+- Na prévia, a ordem de sugestão é: **regra aprendida** → histórico de lançamentos → `DocumentAnalyzer` (palavras-chave). A grade marca essas linhas com o selo **Aprendido**.
+- Ao confirmar, o sistema grava/atualiza a regra e informa quantas descrições novas foram memorizadas. Na importação seguinte as mesmas descrições já vêm preenchidas — inclusive descrições de cartão que mudam de formato (`UBER - NUPAY`, `EBW*SPOTIFY - NUPAY`).
+- Importando em um cartão, os lançamentos entram com forma de pagamento **Cartão de crédito** e vencimento calculado pelo dia da fatura (compra depois do vencimento cai na fatura seguinte).
+
+### Migration e ordem de deploy
+- As migrations desta rodada são **`database/migrations/0008_account_groups.sql`** (modalidades) e **`0009_credit_cards.sql`** (cartão + memória da importação).
+- Ela é idempotente (consulta `information_schema` + `PREPARE/EXECUTE`), pode ser importada duas vezes no phpMyAdmin sem erro e não altera dados existentes (centros antigos viram `kind = 'general'`).
+- **Ordem obrigatória**: 1) importar a migration no MySQL de produção; 2) enviar os arquivos; 3) conferir permissão de escrita em `storage/uploads`.
+- Versão PostgreSQL regenerada por `python3 tools/build_postgres_sql.py --validar` (o gerador entende o padrão `information_schema` + `PREPARE`, `MODIFY COLUMN` de ENUM e gera `ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS` e `DROP CONSTRAINT IF EXISTS`).
+
+### 8. Fatura do cartão: pagamento total, parcial e rateio entre contas (migration 0010)
+- **Compra no cartão nasce pendente.** A importação de fatura grava `status = 'pending'` e `payment_date = NULL`; o vencimento continua sendo o da fatura (compra depois do fechamento cai no mês seguinte — compra em 05/11 com vencimento dia 10 vence em 10/12). Extrato de conta bancária continua entrando como `paid`/`received`.
+- **A fatura é o que falta pagar**, não o saldo da conta: soma de `valor da compra − o que já foi abatido` (`card_invoice_payment_items`). Em `/contas`, o campo de fatura e o limite disponível passam a usar esse valor.
+- **Tela da fatura**: `/cartoes/{id}/fatura`, aberta pelo botão **Pagar fatura** em cada compra de cartão na lista de lançamentos, pelo menu ••• ou pela barra de seleção (quando todas as linhas marcadas são do mesmo cartão). Mostra fatura em aberto, já pago, limite, compras com checkbox, histórico de pagamentos.
+- **Três modos de pagamento**: fatura toda; somente as compras marcadas; ou **outro valor (parcial)**. O valor abate sempre as compras **mais antigas primeiro** e a compra só vira `paid` quando a soma dos abatimentos fecha o valor dela.
+- **Rateio entre contas**: cada pagamento pode sair de uma ou várias contas (ex.: metade no Nubank, metade no C6). O sistema exige que a soma do rateio feche com o valor pago, gera **uma transferência por conta de origem** (`type = 'transfer'`, com `transfer_id` comum e entrada no cartão), grava o movimento negativo em cada conta e registra as tabelas `card_invoice_payments`, `card_invoice_payment_items` e `card_invoice_payment_sources`. Não vira receita nem despesa nova.
+- **Baixa direta bloqueada**: marcar uma compra de cartão como paga em `/lancamentos` redireciona para a fatura, porque a quitação depende do valor e da(s) conta(s) de origem.
+- **Correção dos dados antigos**: `database/sql/atualizar_0010_fatura_cartao.sql` cria as três tabelas + índice e devolve para `pending` as compras de cartão que estavam `paid` **sem nenhum abatimento registrado** (as importadas erradas na rodada anterior). É idempotente.
+
+### Testes da fatura
+```
+php tests/CardInvoiceTest.php    # 17 verificações com banco (cria e apaga os próprios dados)
+php tests/FeaturesTest.php       # 178 verificações, sem banco
+php tests/SmokeTest.php          # inclui compra pendente, pagamento parcial com 2 contas e fatura zerada
+```
+
+### Novas variáveis de ambiente
+```
+ATTACHMENT_MAX_MB=10
+OCR_SPACE_API_KEY=
+OCR_SPACE_ENGINE=2
+```
+
+### Testes desta rodada
+```
+php tests/DocumentsTest.php      # 62 verificações, sem banco
+bash tools/validar_tudo.sh       # PHP, JS, paridade SQL e smoke test
+```
+
+## Primeiros passos, manual e data digitável (28/11/2026 — rodada 4)
+
+Três pedidos que andam juntos: acolher quem está começando, explicar o sistema dentro
+dele e não travar quem não sabe usar o seletor de data.
+
+### 1. Data de nascimento digitada (cadastro e completar cadastro)
+
+- O campo deixou de ser `type="date"` e virou texto com **máscara `dd/mm/aaaa`**
+  (`data-date-mask`, `inputmode="numeric"`, `maxlength="10"`), então dá para digitar
+  no teclado do computador ou no teclado numérico do celular.
+- `initDateMasks()` em `public/assets/js/app.js` coloca as barras sozinho, aceita
+  colar `05031990`, entende `05/03/90` (vira 1990 ou 2030 conforme a idade) e avisa
+  "Digite a data no formato dd/mm/aaaa." quando o valor não fecha.
+- No servidor, `RegisterController::normalizeBirthDate()` aceita `05/03/1990`,
+  `05-03-1990`, `05031990` e `1990-03-05`, valida com `checkdate()` e grava sempre
+  no formato do banco (`Y-m-d`). Vale para `/cadastro` e para `/completar-cadastro`.
+
+### 2. Primeiros passos no painel (migration 0011)
+
+- Quem entra sem conta vê, no topo do painel, o bloco **Primeiros passos**: três
+  etapas na ordem **conta → categorias → primeiro lançamento**, com barra de
+  progresso, texto curto e botão em cada etapa (`/contas/nova`, `/categorias`,
+  `/lancamentos/novo`).
+- O bloco desaparece sozinho quando o usuário tem conta **e** lançamento, e pode ser
+  escondido antes pelo botão **Já sei, esconder**. A dispensa fica em
+  `users.onboarding_dismissed_at` (não volta a cada login nem em outro navegador).
+- Para ver de novo: **Rever primeiros passos** no topo do manual (ou
+  `POST /boas-vindas/reabrir`).
+- Modelo: `app/Models/Onboarding.php` (`status`, `dismiss`, `reopen`, `dispensado`).
+  Se a coluna 0011 ainda não existir no banco, o bloco funciona igual (nunca esconde
+  por engano).
+
+### 3. Manual do sistema em `/manual`
+
+- Novo item **Manual** no menu lateral, logo abaixo de **Suporte técnico**.
+- O conteúdo vive em **`docs/MANUAL.md`** (markdown) e é renderizado por
+  `app/Support/Markdown.php` — renderizador próprio, sem Composer, com títulos
+  ancorados, índice lateral, listas, tabelas, citações, código e links. Nada do
+  arquivo é injetado como HTML: tudo é escapado antes da formatação.
+- A página tem **Imprimir / salvar PDF** (CSS `@media print` esconde menu e índice) e
+  mostra a data de atualização e a versão do banco.
+- O manual cobre: primeiros passos, contas e modalidades, lançamentos, cartão e
+  fatura, importação em lote, catálogos, investimentos, relatórios, transferências,
+  suporte, FAQ, histórico de versões e **como manter o manual**.
+
+### Regra permanente do projeto
+
+`AGENTS.md` (raiz do repositório) e a seção 13 do manual registram a regra: **toda
+funcionalidade nova ou alterada precisa atualizar `docs/MANUAL.md`** (a seção do
+módulo e o histórico de versões com a migration da rodada). O `FeaturesTest` falha se
+a versão atual do schema não aparecer no histórico do manual — é o que impede o
+manual de envelhecer.
+
+### Migration e ordem de deploy (0011)
+
+- Migration: **`database/migrations/0011_onboarding_manual.sql`** (coluna
+  `users.onboarding_dismissed_at`, idempotente com `information_schema` + `PREPARE`).
+- SQL avulso: **`database/sql/atualizar_0011_primeiros_passos.sql`** (pode rodar duas
+  vezes; termina com `coluna_0011` = 1).
+- O manual não depende de banco, mas os arquivos `docs/MANUAL.md`, `AGENTS.md` e
+  `app/Support/Markdown.php` precisam subir junto.
+- Versão PostgreSQL regenerada: `database/postgresql/0011_onboarding_manual.pg.sql`.
+
+### Testes da rodada
+
+```
+php tests/FeaturesTest.php    # 178 verificações (manual, onboarding, máscara, 0011)
+php tests/SmokeTest.php       # inclui status/dismiss/reopen dos primeiros passos
+bash tools/validar_tudo.sh    # PHP, JS, paridade SQL, pacote único e smoke test
+```
+
+## Atualização automática do banco (28/11/2026 — rodada 3)
+Antes era preciso importar o SQL a cada envio de arquivos. Agora o próprio sistema atualiza o banco.
+- **Na entrada**: `public/index.php` chama `Schema::boot()`. Se o código está na versão `0010` e o banco ainda está na `0009`, as migrations pendentes são aplicadas antes de renderizar a página. O resultado fica em `storage/cache/schema.json`, então a verificação custa apenas ler um arquivo nas visitas seguintes (rechecagem a cada 30 minutos e sempre que a versão de schema muda).
+- **No erro**: se alguma consulta falhar por coluna/tabela inexistente, o `ErrorHandler` chama `Migrator::autoApply()`, aplica o que falta e recarrega a mesma URL uma única vez (`?_mig=1` evita laço). O 503 "Banco de dados precisa ser atualizado" só aparece quando a aplicação automática realmente não consegue resolver.
+- **Sem corrida**: a aplicação usa `GET_LOCK('somase_migrate')` do MySQL, então dois acessos simultâneos não executam a migration duas vezes. Se uma tentativa falhar, há um intervalo de 60 segundos antes de tentar de novo.
+- **Como desligar**: `AUTO_MIGRATE=false` no `.env`. Nesse modo voltam o fluxo manual e o aviso de banco desatualizado.
+- **SQL avulso**: `database/sql/atualizar_0010_fatura_cartao.sql` resolve o banco atrasado em um único arquivo (tabelas do pagamento de fatura + índice + correção das compras de cartão importadas como pagas), idempotente e seguro para rodar duas vezes. É o mesmo conteúdo de `/_atualizar.php?sql=1`, que baixa o SQL das migrations pendentes na hora.
+- **Painel**: `/_atualizar.php` ganhou o bloco **Atualização automática** (ligada/desligada, última tentativa, arquivos aplicados e erros) e o link **Baixar o SQL pendente**.
+
+### Quando uma migration nova for criada
+1. Acrescente a migration em `database/migrations/` e o descritor em `app/Core/Schema.php` (tabela/colunas que ela cria).
+2. Acrescente o mesmo descritor em `MIGRACOES` no `public/_atualizar.php`.
+3. Não é preciso mexer em versão: `Schema::version()` usa o prefixo da última migration da lista (`0010`, `0011`...), o que invalida o cache automaticamente.
+4. Gere o PostgreSQL (`python3 tools/build_postgres_sql.py --validar`) e rode `bash tools/validar_tudo.sh`.
+
+## Solução de problemas: 503 "Banco de dados inconsistente"
+
+Se aparecer `Table '...payment_methods' doesn't exist` (ou qualquer tabela/coluna da 0006/0007), o código novo chegou ao servidor antes da migration. **Os dados existentes não são afetados**: falta apenas a estrutura nova.
+
+1. A partir desta versão a maior parte dos casos se resolve sozinha: a primeira página aberta aplica as migrations pendentes e recarrega. Se ainda aparecer o 503, abra `/_atualizar.php` logado como administrador (ou informe o `APP_SECRET`). A tela lista as migrations 0004 a 0010 com o status de cada uma e o que exatamente falta.
+2. Clique em **Aplicar migrations pendentes** — ou use **Baixar o SQL pendente** e importe o arquivo no phpMyAdmin. O atualizador executa somente o que está faltando, na ordem correta, sem apagar nada.
+3. Confira a seção **Seus dados**: ela mostra a contagem de usuários, contas, lançamentos, centros de custo, investimentos e catálogos. Se `transactions` e `accounts` estiverem zerados, o banco foi recriado — nesse caso, restaure o backup mais recente pelo cPanel (Arquivos → Backup) e depois aplique a migration.
+
+Enquanto a migration não é aplicada, o sistema continua abrindo: o layout mostra o aviso **"Banco desatualizado"** no topo e os catálogos usam a lista antiga de formas de pagamento em vez de derrubar a página.
+
+**Nunca use `database/sql/somase_instalacao_completa.sql` para atualizar um banco com dados** — esse arquivo apaga todas as tabelas antes de criar. Para atualizar, use a migration da rodada ou `somase_atualizar_banco.sql`.

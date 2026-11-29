@@ -58,10 +58,90 @@ Acesse `https://seu-dominio.com.br/_instalar.php?key=SEU_APP_SECRET`
 
 **Opção B — via phpMyAdmin:**
 
+**Opção B — um único arquivo SQL (mais rápido):**
+
 1. cPanel > **phpMyAdmin**, selecione o banco criado.
-2. Aba **Importar** > selecione `database/migrations/0001_core_schema.sql` > Executar.
-    3. Importe `database/migrations/0002_cnpj_lookup.sql` e `database/migrations/0003_finance_schema.sql`, nessa ordem.
-    4. Importe `database/seeds/0001_admin_seed.sql` e `database/seeds/0002_finance_seed.sql`.
+2. Aba **Importar** > escolha `database/sql/somase_instalacao_completa.sql` > **Executar**.
+
+Esse arquivo cria as 20 tabelas (incluindo a `0004`, de cadastro e login
+social), carrega perfis, permissões, categorias e centros de custo padrão, e
+termina com consultas de verificação. O usuário inicial é
+`admin@example.com` / `Admin@123` — troque a senha no primeiro acesso.
+**Ele apaga as tabelas existentes**, então use apenas em banco novo.
+
+**Opção C — banco que já tem dados (produção):**
+
+Importe `database/sql/somase_atualizar_banco.sql`. O script não apaga nada:
+consulta o `information_schema` e só cria o que falta (colunas novas em
+`users`, tabelas `user_identities` e `auth_attempts`, permissão
+`access_admin_panel`). Pode ser executado quantas vezes quiser e funciona em
+MySQL 5.7+/8 e MariaDB 10.3+, sem precisar de privilégio para criar
+procedimentos.
+
+**Opção D — migrations uma a uma (manual):**
+
+1. `database/migrations/0001_core_schema.sql`
+2. `database/migrations/0002_cnpj_lookup.sql`
+3. `database/migrations/0003_finance_schema.sql`
+4. `database/migrations/0004_user_registration.sql`
+5. `database/seeds/0001_admin_seed.sql` e `database/seeds/0002_finance_seed.sql`
+
+## 4.1. Pasta de logs (importante para investigar erros)
+
+O sistema grava tudo em `storage/logs/` (`app-AAAA-MM-DD.log`,
+`erros-AAAA-MM-DD.log` e `php_errors.log`). No Gerenciador de Arquivos,
+confirme que `storage/logs` existe e está com permissão **755**.
+
+Se a pasta não aceitar escrita, o PHP grava no diretório temporário do
+servidor e os arquivos não aparecem no painel — a página `/_logs.php` avisa
+quando isso acontece.
+
+Para ler os logs sem SSH, acesse `https://seu-dominio.com.br/_logs.php`
+(logado como administrador ou com `APP_SECRET`). A tela mostra os arquivos,
+filtra por texto e por nível, baixa o log bruto e apaga arquivos com mais de
+30 dias. Cada erro 500 exibe um **código de 8 caracteres**; informe esse
+código na busca para achar a linha exata. **Apague `public/_logs.php` depois
+de usar.**
+
+### Suporte do usuário (`/_suporte.php`)
+
+Envie também `public/_suporte.php`. É a tela que o usuário final abre pelo
+link **Suporte técnico** no rodapé do menu quando um cadastro não aparece.
+Ela não exige administrador e mostra: identificação da sessão, migrations
+pendentes, contagem dos dados daquele usuário e o botão **Testar gravação no
+banco** — que faz `INSERT` de uma conta temporária dentro de uma transação e
+desfaz tudo, apontando a coluna ou tabela que falta.
+
+Cada teste e cada cadastro (conta, lançamento, centro de custo, categoria,
+investimento, forma de pagamento, tipo de investimento) gera um **código de 8
+caracteres** no formato `A1B2C3D4`, exibido na mensagem de erro e gravado no
+log nas linhas `*.inicio`, `*.ok` e `*.falhou`. Peça esse código ao usuário e
+pesquise em `/_logs.php`.
+
+Se o teste acusar `Unknown column 'investment_rate'` (ou outra coluna da
+migration 0007), o banco está desatualizado: rode `/_atualizar.php` ou
+importe `database/sql/somase_mysql_unico.sql`.
+
+A migration **0008** (`0008_account_groups.sql`) adiciona `accounts.parent_id` e a
+chave `fk_accounts_parent`: é o que permite agrupar corrente, poupança e investimento
+dentro da mesma conta. Ela entra no `/_atualizar.php`, no `somase_atualizar_banco.sql`
+e no `somase_mysql_unico.sql`; sem ela, o campo "Faz parte de outra conta?" não aparece
+e o vínculo não é gravado.
+
+A migration **0009** (`0009_credit_cards.sql`) libera o tipo `credit_card` em
+`accounts.account_type`, cria `credit_limit`, `credit_available`, `card_last4`,
+`card_brand` e `invoice_due_day` e a tabela `import_rules` (memória de categoria e
+centro de custo da importação em lote). Sem ela, o cartão de crédito não aparece nos
+tipos de conta e a importação não aprende as categorias.
+
+Se o teste acusar `Integrity constraint violation: 1452 ... fk_accounts_user`,
+a estrutura está certa mas a sessão é de um banco anterior: o `user_id` do
+cookie não existe mais em `users`. Peça ao usuário para sair e entrar
+novamente (a próxima página já faz isso sozinha, com aviso no login). Para
+conferir os usuários e as linhas órfãs, rode `database/sql/diagnostico_usuarios.sql`
+no phpMyAdmin — são apenas consultas. **Você pode manter
+`public/_suporte.php` no servidor** — ela não expõe dados de outros usuários
+— mas apague-a se preferir não divulgar a página.
 
 ## 5. Permissões de pastas
 
@@ -85,6 +165,23 @@ Você pode confirmar tudo isso pela própria aplicação — veja o próximo pas
 Acesse `https://seu-dominio.com.br/_diagnostico.php?key=SEU_APP_SECRET` para
 ver versão do PHP, extensões, permissões de pasta e conexão com o banco numa
 única tela. **Apague `public/_diagnostico.php` do servidor depois de usar.**
+
+Para conferir o esquema e aplicar a atualização da etapa de acesso
+(migration `0004_user_registration.sql`), abra `/_atualizar.php`:
+
+- se você já estiver logado como administrador, a página abre direto;
+- caso contrário, informe o `APP_SECRET` do `.env` no formulário.
+
+Ela lista o que falta (tabelas `user_identities`/`auth_attempts`, colunas
+`birth_date`, `auth_provider`, `avatar_url`, `email_verified_at`,
+`terms_accepted_at`, `registration_ip` e a permissão `access_admin_panel`),
+mostra os últimos erros do log e tem o botão **Aplicar atualização do banco**.
+O comando é idempotente: pode repetir sem risco. **Apague `public/_atualizar.php`
+depois de usar.**
+
+> Sempre que enviar uma versão nova do código, rode essa página uma vez.
+> Se o código estiver na frente do banco, o sistema mostra a tela
+> "Banco de dados precisa ser atualizado" em vez de erro 500.
 
 ## 8. Acesse o sistema
 
@@ -121,3 +218,60 @@ Vá em `https://seu-dominio.com.br/login`.
 - Troque a senha do `admin@example.com`.
 - Se não for usar multi-tenant, você pode remover `tenants`/`user_tenants`
   e as rotas de "selecionar empresa" (veja o `README.md`).
+
+## Rodada 27/11/2026 — documentos, imóveis e lote
+
+1. **Banco primeiro**: importe `database/migrations/0006_documents_properties.sql` no phpMyAdmin (banco `inlaud99_appfinance`). Pode rodar duas vezes: a segunda não faz nada.
+2. Envie os arquivos alterados (veja a lista no relatório da rodada), incluindo `app/Services/Documents/`, `app/Controllers/DocumentController.php`, `app/Controllers/ImportController.php`, as views novas e `public/assets/js/documents.js` e `import.js`.
+3. Crie `storage/uploads` com permissão **775** (fora de `public_html`, como `storage/logs`).
+4. Confira no `.env`: `ATTACHMENT_MAX_MB=10`; opcionalmente `OCR_SPACE_API_KEY` e `OCR_SPACE_ENGINE=2`.
+5. Teste: abrir `/lancamentos/novo`, colar um código de boleto e conferir valor/vencimento; importar um OFX pequeno; abrir um anexo e confirmar que **sem login** a rota redireciona para `/login`.
+## Rodada 28/11/2026 — CEP, dashboard, formas de pagamento e investimentos
+1. **Banco primeiro**: importe `database/migrations/0007_cep_payments_investments.sql` no phpMyAdmin (banco `inlaud99_appfinance`). É idempotente: rodar duas vezes não gera erro nem duplica os catálogos (usa `INSERT ... SELECT ... FROM DUAL WHERE NOT EXISTS`). Alternativa: use `database/sql/somase_atualizar_banco.sql`, já com a 0007 incluída.
+2. Envie os arquivos alterados: `app/Models/{PaymentMethod,InvestmentType,CostCenter,Account,Investment}.php`, `app/Services/{CepService,InvestmentProjection,InvestmentService,FinanceService,Slug}.php`, `app/Controllers/{CepController,PaymentMethodController,InvestmentTypeController,CatalogController,AccountController,InvestmentController,TransactionController}.php`, as views novas/alteradas (`catalog/payment_methods.php`, `investments/*.php`, `catalog/cost_centers.php`, `transactions/*.php`, `accounts/form.php`, `layout/app_header.php`), `public/assets/js/cep.js`, `public/assets/css/app.css` e `routes/web.php`.
+3. Crie `storage/cache/cep` com permissão **775** (fora de `public_html`, igual a `storage/logs`). Sem escrita, a busca de CEP continua funcionando, só não guarda cache.
+4. Não há variável de ambiente nova obrigatória. A ordem dos provedores de CEP é fixa (ViaCEP → BrasilAPI → OpenCEP) e não exige chave. As taxas de referência (CDI/Selic 10,65% a.a., IPCA 4,50% a.a.) ficam em `app/Models/InvestmentType.php` (`REFERENCE_RATES`) para ajuste manual quando o Copom mudar.
+5. Teste em produção, nesta ordem: `/centros-custo` (digitar `01310-100` e conferir rua/bairro/cidade/UF); `/lancamentos` (deve abrir com o chip "Mostrando apenas débitos de…" e cinco cartões); `/lancamentos/novo` (digitar minúsculas e conferir que grava em MAIÚSCULA, e ver "DÉBITO EM CONTA" na lista); `/formas-pagamento`; `/investimentos/tipos`; `/investimentos` (botão "Lançar estimado").
+6. Se o sistema mostrar 503 "Banco de dados precisa ser atualizado", a 0007 ainda não foi importada — importe e recarregue. Nada é perdido: a migration só adiciona colunas/tabelas e semeia catálogos.
+## Rodada 28/11/2026 (2) — cartão de crédito e memória da importação
+1. **Banco primeiro**: importe `database/migrations/0009_credit_cards.sql` no phpMyAdmin (banco `inlaud99_appfinance`). É idempotente: rodar duas vezes não gera erro. Alternativa: `/_atualizar.php` ou `database/sql/somase_atualizar_banco.sql`.
+2. Envie os arquivos alterados: `app/Models/{Account,ImportRule}.php`, `app/Controllers/{AccountController,ImportController}.php`, `app/Core/{Schema,Flash}.php`, `app/Views/accounts/{form,index}.php`, `app/Views/transactions/{form,import}.php`, `public/_atualizar.php`, `public/assets/js/{app,import}.js` e `public/assets/css/app.css`.
+3. Teste, nesta ordem: `/contas` → **+ Modalidade → Cartão de crédito** (informe limite, final, bandeira e vencimento da fatura); abra `/lancamentos/novo` e confira o cartão no seletor de conta (a forma de pagamento já vem "Cartão de crédito"); em `/lancamentos/importar` escolha o cartão, importe a fatura, ajuste categoria/centro de custo e importe outra vez o mesmo extrato com datas novas: as linhas devem vir com o selo **Aprendido**.
+4. O cartão não soma no "saldo em contas" do painel nem no total consolidado da conta principal — o saldo dele é a fatura (dívida).
+
+## Rodada 28/11/2026 (3) — o banco se atualiza sozinho
+1. Envie os arquivos (`app/Core/{Schema,Migrator,ErrorHandler}.php`, `app/Middlewares/AdminMiddleware.php`, `public/index.php`, `public/_atualizar.php`, `.env.example`). Não é mais obrigatório importar SQL antes: ao abrir qualquer página, o sistema compara a versão do código (`0009`) com o banco e aplica o que falta, gravando o resultado em `storage/cache/schema.json`.
+2. Se preferir controlar na mão, importe `database/sql/atualizar_0009_cartao.sql` (arquivo único, idempotente) ou `database/migrations/0009_credit_cards.sql` no phpMyAdmin antes de enviar os arquivos.
+3. Confira em `/_atualizar.php` o bloco **Atualização automática**: deve estar "ligada" e mostrar a última tentativa com os arquivos aplicados.
+4. Para desligar a automação: `AUTO_MIGRATE=false` no `.env`. O sistema volta a mostrar o 503 pedindo a migration manual.
+5. A pasta `storage/cache` precisa ter permissão de escrita (775), como `storage/logs`.
+
+## Rodada 28/11/2026 (4) — fatura do cartão (pagamento total, parcial e rateio)
+1. **Banco**: o sistema aplica sozinho ao abrir a primeira página (a versão do código passou a ser `0010`). Se preferir controlar na mão, importe `database/sql/atualizar_0010_fatura_cartao.sql` no phpMyAdmin (banco `inlaud99_appfinance`) — ele cria as três tabelas do pagamento, o índice `idx_transactions_card_invoice` e **corrige as compras de cartão que foram importadas como "Paga"** (voltam para "Pendente"). É idempotente e pode rodar duas vezes.
+2. Envie os arquivos: `app/Models/{CardInvoice,Account,Transaction}.php`, `app/Controllers/{CardInvoiceController,ImportController,TransactionController}.php`, `app/Core/Schema.php`, `app/Views/transactions/{card_invoice,index}.php`, `routes/web.php`, `public/_atualizar.php`, `public/assets/js/{card-invoice,app}.js`, `public/assets/css/app.css`, `database/migrations/0010_card_invoice_payments.sql`.
+3. Teste em `/lancamentos`: as compras do cartão devem estar **Pendente**, com o botão verde **Pagar fatura**. Clique nele e confira a tela da fatura (em aberto, já pago, limite e compras).
+4. Faça um pagamento parcial: escolha **Outro valor (parcial)**, informe um valor e use **+ Adicionar outra conta** para dividir entre dois bancos (ex.: R$ 300,00 do Nubank + R$ 200,00 do C6). O rodapé precisa mostrar "Rateado = Falta R$ 0,00"; o botão fica bloqueado enquanto não fechar. Ao registrar, os saldos das duas contas caem, o cartão recebe a transferência e as compras mais antigas são abatidas.
+5. Depois pague **a fatura toda**: a tela deve mostrar **Fatura em aberto R$ 0,00**, todas as compras como Pagas e o histórico com as contas de origem.
+6. Em `/lancamentos/importar`, importe a fatura do cartão: as linhas entram **Pendentes**, com vencimento da fatura (compra depois do fechamento cai no mês seguinte) e sem data de pagamento.
+7. Se aparecer 503, abra `/_atualizar.php` e clique em **Aplicar migrations pendentes** (ele lista 0004 a 0011). Nada é apagado.
+
+## Rodada 28/11/2026 (5) — primeiros passos, manual e data digitável
+1. **Banco**: a versão do código passou a ser `0011`. O sistema aplica sozinho ao abrir a primeira página. Para controlar na mão, importe `database/sql/atualizar_0011_primeiros_passos.sql` no phpMyAdmin (banco `inlaud99_appfinance`): é uma coluna só (`users.onboarding_dismissed_at`), idempotente, e termina mostrando `coluna_0011 = 1`.
+2. Envie os arquivos: `app/Models/Onboarding.php`, `app/Controllers/{DashboardController,ManualController,RegisterController}.php`, `app/Support/Markdown.php`, `app/Views/dashboard/{index,onboarding}.php`, `app/Views/manual/index.php`, `app/Views/auth/{register,complete}.php`, `app/Views/layout/app_header.php`, `routes/web.php`, `public/assets/{js/app.js,css/app.css}`, `app/Core/Schema.php`, `public/_atualizar.php`, **`docs/MANUAL.md`** e **`AGENTS.md`**.
+3. Teste o cadastro em `/cadastro`: no campo **Data de nascimento** digite só os números (`05031990`). As barras devem aparecer sozinhas e o cadastro deve concluir normalmente.
+4. Entre com um usuário **sem conta**: o painel mostra o bloco **Primeiros passos** (conta → categorias → lançamento). Clique em **Já sei, esconder** e recarregue: não deve voltar.
+5. Abra **Manual** no menu (abaixo de Suporte técnico), confira o índice, os links internos e o botão **Imprimir / salvar PDF**. O botão **Rever primeiros passos** traz o bloco de volta ao painel.
+6. O manual não precisa de banco, mas `docs/MANUAL.md` **precisa** subir junto com os arquivos — sem ele a página `/manual` mostra o aviso de manual indisponível.
+7. Se aparecer 503, abra `/_atualizar.php` e clique em **Aplicar migrations pendentes** (agora lista 0004 a 0011). Nada é apagado.
+
+## Se a tela mostrar 503 "Banco de dados inconsistente"
+1. Isso significa que o código novo está no ar e falta uma migration (ex.: `payment_methods` da 0007). Nenhum dado foi apagado por isso.
+2. Normalmente o próprio sistema resolve: a primeira página aberta aplica as migrations pendentes e recarrega. Se o 503 insistir, abra `/_atualizar.php` logado como administrador e clique em **Aplicar migrations pendentes** (ou baixe o SQL pendente e importe no phpMyAdmin). Ele detecta 0004 a 0011 e executa só o que falta.
+3. Confira a seção **Seus dados**. Se contas e lançamentos estiverem zerados, o banco foi recriado (uso indevido de `somase_instalacao_completa.sql`): restaure o backup do cPanel antes de continuar.
+4. Enquanto a migration não for aplicada, o sistema segue no ar com o aviso "Banco desatualizado" no topo e as formas de pagamento antigas.
+## Arquivo único do MySQL (recomendado)
+`database/sql/somase_mysql_unico.sql` serve para banco novo **e** para banco com dados. Ele não tem `DROP`, `TRUNCATE` nem `DELETE`: cria as tabelas que faltarem, aplica as migrations 0004 a 0011, carrega perfis, permissões, bancos, categorias e centros padrão, e só cria o `admin@example.com` se ele ainda não existir. Pode ser importado quantas vezes quiser.
+1. No phpMyAdmin, selecione o banco `inlaud99_appfinance`.
+2. Aba **Importar** → escolha `somase_mysql_unico.sql` → **Executar**.
+3. Confira o resultado das consultas finais: 27 tabelas, 9 formas de pagamento, 14 tipos de investimento e a contagem dos seus lançamentos.
+4. Se o phpMyAdmin recusar por tamanho, use `somase_atualizar_banco.sql` (menor e também idempotente) ou o `/_atualizar.php`.

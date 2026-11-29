@@ -80,6 +80,18 @@ if (!function_exists('loadEnv')) {
 // Carrega variaveis de ambiente
 loadEnv(BASE_PATH . '/.env');
 
+// ─── CONFIGURACAO PENDENTE ───────────────────────────────────────────────────
+// Sem .env nao ha banco: em vez de um 500 generico, mostramos uma pagina 503
+// amigavel explicando exatamente o que fazer (caso classico na HostGator).
+if (!file_exists(BASE_PATH . '/.env')) {
+    \App\Core\ErrorPage::missingEnv();
+}
+
+// ─── ERROS NAO TRATADOS ──────────────────────────────────────────────────────
+// Centraliza tudo no ErrorHandler: log completo (request id, rota, POST sem
+// senhas, pilha) + escolha da pagina (503 de schema/conexao ou 500 com codigo).
+\App\Core\ErrorHandler::register();
+
 // Configura timezone
 date_default_timezone_set($_ENV['APP_TIMEZONE'] ?? 'America/Sao_Paulo');
 
